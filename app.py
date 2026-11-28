@@ -10,7 +10,10 @@ import json
 import html
 import pandas as pd
 import requests
-import streamlit.components.v1 as components
+try:  # Streamlit inaondoa components.v1; usiruhusu app ianguke wakati wa import
+    import streamlit.components.v1 as components
+except Exception:
+    components = None
 from openai import OpenAI
 import database
 import mhariri
@@ -74,8 +77,16 @@ def weka_seo_schema():
         f"s.text={js_literal};d.head.appendChild(s);}}catch(e){{}}}})();</script>"
     )
     try:
-        # components.html pekee: haiachi kipande kinachoonekana kama st.iframe(height=1)
-        components.html(kodi_html, height=0)
+        # Streamlit mpya: st.iframe (components.v1.html imepitwa na wakati). Ikishindwa, tumia ya zamani.
+        _imewekwa = False
+        if hasattr(str_platform, "iframe"):
+            try:
+                str_platform.iframe(kodi_html, height=0)
+                _imewekwa = True
+            except Exception as e:
+                print(f"[seo] st.iframe imeshindwa ({type(e).__name__}); najaribu components.html")
+        if not _imewekwa and components is not None:
+            components.html(kodi_html, height=0)
     except Exception as e:
         print(f"[seo] imeshindwa kuweka JSON-LD: {type(e).__name__}: {e}")
 
@@ -87,7 +98,7 @@ class _FailiLaSauti(io.BytesIO):
         self.type = type_
 
 
-def boresha_sauti_wav(data, lengo_rms=0.12, kikomo_cha_kuongeza=40.0):
+def boresha_sauti_wav(data, lengo_rms=0.12, kikomo_cha_kuongeza=6.0):  # 6x ~ 15 dB; zaidi huongeza kelele na kupotosha
     try:
         with wave.open(io.BytesIO(data), "rb") as w:
             ch, sw, sr, n = w.getnchannels(), w.getsampwidth(), w.getframerate(), w.getnframes()
@@ -598,6 +609,9 @@ elif "mtafsiri" in chaguo_menyu:
                 _inj = getattr(ubongo, "injini_ya_imla", None)
                 if _inj:
                     str_platform.caption(tr("imla_engine", injini=_inj))
+                _mk = getattr(ubongo, "makosa_ya_imla", None)
+                if _mk:
+                    str_platform.caption("\u26A0\uFE0F " + " | ".join(_mk))
 
     maandishi_t = str_platform.text_area(
         tr("translate_input"), key="trans_v14_clean_box",
@@ -806,6 +820,7 @@ elif "sauti" in chaguo_menyu:
             if str_platform.button(tr("whisper_btn"), key="zindua_whisper_v3_btn"):
                 res_sauti = None
                 injini_za_imla = []
+                makosa_za_imla = []
                 try:
                     data_sauti = audio_file.getvalue()
                     jina_sauti = getattr(audio_file, "name", "sauti.wav") or "sauti.wav"
@@ -831,6 +846,9 @@ elif "sauti" in chaguo_menyu:
                         _inj = getattr(ubongo, "injini_ya_imla", None)
                         if _inj and _inj not in injini_za_imla:
                             injini_za_imla.append(_inj)
+                        for _m in (getattr(ubongo, "makosa_ya_imla", None) or []):
+                            if _m not in makosa_za_imla:
+                                makosa_za_imla.append(_m)
                         upau.progress(n / len(vipande),
                                      text=tr("chunk_done", n=n, jumla=len(vipande)))
                     upau.empty()
@@ -842,6 +860,8 @@ elif "sauti" in chaguo_menyu:
                     str_platform.success(tr("dictation_complete"))
                     if injini_za_imla:
                         str_platform.caption(tr("imla_engine", injini=", ".join(injini_za_imla)))
+                    if makosa_za_imla:
+                        str_platform.caption("\u26A0\uFE0F " + " | ".join(makosa_za_imla))
                     onyesha_jibu(res_sauti)
                     str_platform.download_button(tr("download_notes"), res_sauti,
                                                 file_name="imla_notes.txt", key="pakua_imla_notes")
