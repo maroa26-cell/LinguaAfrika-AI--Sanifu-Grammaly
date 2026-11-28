@@ -1,7 +1,13 @@
-
 """
 cerebral_cortex.py — Ubongo Mkuu wa Kuchakata Lugha, Tafsiri, Sauti na Dataset.
 Kipaumbele: 1. Google Gemini -> 2. Groq -> 3. OpenAI (Chaguo la Mwisho).
+
+Toleo 2.5 (2026-11-29):
+- Ufunguo wa Gemini sasa unasafishwa (.strip() na nukuu za ziada). Nafasi au nukuu iliyobaki wakati wa
+  kunakili ilisababisha "401 API key not valid" na imla ikaangukia Groq Whisper (Kiswahili dhaifu).
+- Imla: mime type ya sauti inanyooshwa kwa Gemini (mfano audio/x-wav -> audio/wav) kupitia _mime_ya_gemini.
+- self.makosa_ya_imla: orodha ya sababu za kushindwa kwa Gemini/Groq kwenye imla ya mwisho (aina ya kosa
+  tu, bila maandishi ya mtumiaji), ili app.py iweze kuzionyesha bila kufungua logi.
 
 Toleo 2.4 (2026-11-27):
 - chakata_sauti_na_imla sasa inaandika injini iliyotumika kwenye self.injini_ya_imla
@@ -446,10 +452,25 @@ def _aya(t):
     return len(re.findall(r"\n\s*\n", t or ""))
 
 
+# v2.5: Gemini inakubali orodha ndogo ya muundo wa sauti. Kivinjari kinaweza kutuma 'audio/x-wav' n.k.
+_MIME_ZA_GEMINI = {"wav": "audio/wav", "mp3": "audio/mp3", "mpeg": "audio/mp3", "ogg": "audio/ogg",
+                   "flac": "audio/flac", "aac": "audio/aac", "aiff": "audio/aiff", "aif": "audio/aiff"}
+
+
+def _mime_ya_gemini(jina, aina):
+    """Nyoosha mime type kwa Gemini kwa kutumia kiendelezi cha faili; kisha kwa jina la aina; vinginevyo aina asili."""
+    ext = os.path.splitext(str(jina or ""))[1].lstrip(".").lower()
+    if ext in _MIME_ZA_GEMINI:
+        return _MIME_ZA_GEMINI[ext]
+    kipande = str(aina or "").lower().split("/")[-1].replace("x-", "")
+    return _MIME_ZA_GEMINI.get(kipande, aina)
+
+
 class CerebralCortex:
     def __init__(self, client=None):
         # 1. Kipaumbele cha Kwanza: Google Gemini
-        self.gemini_key = _siri("GEMINI_API_KEY") or _siri("GOOGLE_API_KEY")
+        # v2.5: safisha nafasi tupu na nukuu za ziada (chanzo cha kawaida cha "401 API key not valid")
+        self.gemini_key = str(_siri("GEMINI_API_KEY") or _siri("GOOGLE_API_KEY") or "").strip().strip('"').strip("'").strip()
         self.gemini_client = None
         if genai and self.gemini_key:
             try:
@@ -493,6 +514,7 @@ class CerebralCortex:
         self.azure_region = (_siri("AZURE_SPEECH_REGION") or "").strip().lower()
         self.injini_ya_sauti = None  # injini iliyotumika mara ya mwisho kuzalisha sauti
         self.injini_ya_imla = None   # v2.4: injini iliyotumika mara ya mwisho kunukuu sauti
+        self.makosa_ya_imla = []     # v2.5: sababu za kushindwa kwa injini kwenye imla ya mwisho
 
         # 4. Injini ya Sheria za Sarufi ya Kiswahili
         self.kanuni = KanuniZaSarufiKiswahili()
@@ -809,6 +831,7 @@ class CerebralCortex:
                               muktadha: Optional[str] = None, sanifisha: bool = False) -> str:
         # v2.4: anza upya; injini itawekwa pale nukuu inapofanikiwa.
         self.injini_ya_imla = None
+        self.makosa_ya_imla = []   # v2.5
         # v2.1 (Bug 4): rudisha pointer mwanzoni kabla ya .read().
         # Streamlit UploadedFile ni file-like; mwitaji anaweza kuwa amesoma kwa ukubwa.
         try:
@@ -855,7 +878,7 @@ class CerebralCortex:
             try:
                 jibu = self.gemini_client.models.generate_content(
                     model=self.gemini_modeli,
-                    contents=[types.Part.from_bytes(data=data, mime_type=aina), maelekezo],
+                    contents=[types.Part.from_bytes(data=data, mime_type=_mime_ya_gemini(jina, aina)), maelekezo],
                     config=_config_ya_gemini(GEMINI_SAUTI_TIMEOUT_S, temperature=0.0),
                 )
                 if jibu.text and jibu.text.strip():
@@ -863,6 +886,7 @@ class CerebralCortex:
                     return jibu.text.strip()
             except Exception as e:
                 logger.warning("chakata_sauti (Gemini) imeshindwa: %s: %s", type(e).__name__, str(e)[:120])
+                self.makosa_ya_imla.append(f"Gemini: {type(e).__name__}: {str(e)[:120]}")
             return None
 
         def _kwa_groq():
@@ -877,6 +901,7 @@ class CerebralCortex:
                     return jg.text.strip()
             except Exception as e:
                 logger.warning("chakata_sauti (Groq) imeshindwa: %s: %s", type(e).__name__, str(e)[:120])
+                self.makosa_ya_imla.append(f"Groq: {type(e).__name__}: {str(e)[:120]}")
             return None
 
         # Secret IMLA_INJINI_KWANZA = "groq" huweka Groq kwanza; chaguo-msingi ni Gemini kwanza
