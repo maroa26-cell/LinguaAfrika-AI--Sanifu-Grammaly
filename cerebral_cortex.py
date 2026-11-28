@@ -1,6 +1,12 @@
+
 """
 cerebral_cortex.py — Ubongo Mkuu wa Kuchakata Lugha, Tafsiri, Sauti na Dataset.
 Kipaumbele: 1. Google Gemini -> 2. Groq -> 3. OpenAI (Chaguo la Mwisho).
+
+Toleo 2.6 (2026-11-29):
+- Marekebisho ya imla ya lugha 12 yanatoka kwenye imla_lugha.py (hiari): elekezo la Whisper kwa kila lugha
+  na sahihisha_imla(maandishi, lugha). Faili likikosekana au likishindwa kuingizwa, mfumo unatumia nakala ya
+  ndani ya Kiswahili (hakuna kinachoanguka).
 
 Toleo 2.5 (2026-11-29):
 - Ufunguo wa Gemini sasa unasafishwa (.strip() na nukuu za ziada). Nafasi au nukuu iliyobaki wakati wa
@@ -132,6 +138,15 @@ def sahihisha_imla(maandishi, lugha="sw"):
     return maandishi
 
 logger = logging.getLogger(__name__)
+
+# v2.6: sheria za imla za lugha 12 kutoka imla_lugha.py. Ikishindwa, nakala ya ndani ya Kiswahili (juu) inabaki.
+try:
+    from imla_lugha import sahihisha_imla, elekezo_kwa
+except Exception as _e_imla:
+    logger.info("imla_lugha.py haikuingizwa (%s); natumia sheria za ndani za Kiswahili", type(_e_imla).__name__)
+
+    def elekezo_kwa(lugha):
+        return ELEKEZO_SW if lugha == "sw" else ""
 
 MBAO_ZA_MAKOSA_YA_PARAMETA = ("temperature", "response_format", "unsupported", "unknown")
 
@@ -867,7 +882,7 @@ class CerebralCortex:
 
         # Whisper: lugha + elekezo la Kiswahili (husaidia tahajia na alama za uandishi)
         kw = {"language": lugha} if lugha in LUGHA_ZA_WHISPER else {}
-        elekezo_whisper = " ".join(x for x in (ELEKEZO_SW if lugha == "sw" else "", msamiati) if x)
+        elekezo_whisper = " ".join(x for x in (elekezo_kwa(lugha), msamiati) if x)
         if elekezo_whisper:
             kw["prompt"] = elekezo_whisper
         kw["temperature"] = 0
