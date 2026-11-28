@@ -1,10 +1,16 @@
-"""skin_appearance.py — toleo lililorekebishwa (v3).
+"""skin_appearance.py — toleo lililorekebishwa (v3.1).
+
+Mabadiliko ya v3.1 (2026-11-29):
+   [data-testid="stHeader"] sasa ina rangi ya mandhari yenye uwazi kidogo (rgba) na blur nyepesi.
+   Awali ilikuwa transparent kabisa, kwa hiyo vitufe vya Share/nyota/penseli vya Streamlit vilikuwa
+   vinagongana na maandishi yanayopita chini yake. Hakuna overflow/height/position iliyoguswa, kwa hiyo
+   scroll haivunjiki.
 
 Mabadiliko makuu dhidi ya v2:
 
 1. [data-testid="stHeader"] HAIPAKWI gradient tena. Header ya Streamlit ni
-   position:fixed; ikipewa background isiyo wazi inakuwa ukanda mweusi unao-
-   ganda juu na maudhui yanayopita chini yake yanaonekana yamekatwa.
+   position:fixed; gradient au rangi isiyo wazi inakuwa ukanda mweusi unaoganda juu.
+   (v3.1: inapewa rangi ya mandhari yenye uwazi kidogo tu, angalia sehemu ya 1.)
 
 2. Mandhari (gradient) imewekwa kwenye safu MOJA iliyofungwa: body::before
    yenye position:fixed. Safu hiyo haisogei kamwe, kwa hiyo rangi haibadiliki
@@ -68,12 +74,19 @@ body::before {
 [data-testid="stAppViewContainer"],
 [data-testid="stMain"],
 [data-testid="stMainBlockContainer"],
-[data-testid="stHeader"],
 [data-testid="stToolbar"],
 section.main,
 .main,
 .block-container {
     background: transparent !important;
+}
+
+/* v3.1: header ina rangi ya mandhari yenye uwazi kidogo ili Share/nyota/penseli zisigongane na maandishi.
+   Hii HAIGUSI overflow, height wala position, kwa hiyo scroll haivunjiki. */
+[data-testid="stHeader"] {
+    background: rgba(9, 13, 26, 0.85) !important;
+    backdrop-filter: blur(6px);
+    -webkit-backdrop-filter: blur(6px);
 }
 
 [data-testid="stAppViewContainer"] {
