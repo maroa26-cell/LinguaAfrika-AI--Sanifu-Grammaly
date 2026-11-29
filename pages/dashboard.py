@@ -360,7 +360,8 @@ elif gate == "premium_member_suite":
     if kiasi_cha_msingi_usd != BEI_YA_KAWAIDA_USD:
         str_platform.warning(f"\U0001F9EA HALI YA MAJARIBIO: bei ya muda ni ${kiasi_cha_msingi_usd:,.2f}.")
     if "TZS" in curr:
-        amt = kiasi_cha_msingi_usd * 2600.00
+        # Kiasi kinahesabiwa MARA MOJA kwa rerun hii, kisha kinatumika kuonyesha NA kutoza (angalia chini).
+        amt = pesapal_core.kiasi_cha_tsh_kwa_usd(kiasi_cha_msingi_usd)
     elif "KES" in curr:
         amt = kiasi_cha_msingi_usd * 130.00
     else:
@@ -397,7 +398,8 @@ elif gate == "premium_member_suite":
                 str_platform.error("Barua pepe si sahihi. Iandike vizuri au iache wazi.")
             else:
                 pesapal_redirect = pesapal_core.anzisha_muamala_wa_pesapal(
-                    u_active, email_input, kiasi_usd=kiasi_cha_msingi_usd, sarafu=s_symbol, simu=simu_safi
+                    u_active, email_input, kiasi_usd=kiasi_cha_msingi_usd, sarafu=s_symbol, simu=simu_safi,
+                    kiasi_halisi=(amt if s_symbol == "TZS" else None),
                 )
                 if "error=" in str(pesapal_redirect) or str(pesapal_redirect).strip() == "#":
                     sababu = str(pesapal_redirect).split("error=")[-1] if "error=" in str(pesapal_redirect) else "Unknown"
