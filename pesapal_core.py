@@ -50,6 +50,26 @@ if not APP_URL or not IPN_ID:
     print("[pesapal] usanidi haujakamilika: weka APP_URL na PESAPAL_IPN_ID kwenye Secrets.")
 
 
+def _tsh_kutoka_pricing_imewashwa():
+    """Kimezimwa kwa chaguo-msingi (bei ya Tsh = USD x 2600, kama awali). Washa kwa Secret TSH_KUTOKA_PRICING = "1"."""
+    v = (_secret("TSH_KUTOKA_PRICING") or os.environ.get("TSH_KUTOKA_PRICING") or "").strip().lower()
+    return v in ("1", "true", "yes", "ndiyo")
+
+
+def kiasi_cha_tsh_kwa_usd(kiasi_usd):
+    """Kiasi cha kulipa kwa Tsh kwa bei ya USD.
+    - Chaguo-msingi: USD x 2600 (tabia ya awali, haijabadilika).
+    - TSH_KUTOKA_PRICING = "1": pricing.bei_ya_tsh (kiwango cha dola cha siku x 1.02, juu hadi Tsh 50).
+    Hitilafu yoyote ya pricing inarudi kwenye 2600 ili malipo yasivunjike."""
+    if _tsh_kutoka_pricing_imewashwa():
+        try:
+            import pricing
+            return float(pricing.bei_ya_tsh(kiasi_usd))
+        except Exception as e:
+            print(f"[pesapal] pricing imeshindwa ({type(e).__name__}); natumia 2600.")
+    return float(kiasi_usd) * 2600.00
+
+
 def _pata_funguo():
     """Soma Consumer Key/Secret kutoka Streamlit Secrets."""
     return _secret("PESAPAL_CONSUMER_KEY"), _secret("PESAPAL_CONSUMER_SECRET")
@@ -84,8 +104,11 @@ def _pata_token():
     return token, None
 
 
-def anzisha_muamala_wa_pesapal(username, email, kiasi_usd=5.00, sarafu="TZS", simu=None):
+def anzisha_muamala_wa_pesapal(username, email, kiasi_usd=5.00, sarafu="TZS", simu=None, kiasi_halisi=None):
     """Hupeleka oda Pesapal na kurejesha redirect_url.
+
+    kiasi_halisi (hiari, kwa TZS): kiasi cha Tsh kilichokwisha onyeshwa kwa mteja. Kikitolewa, ndicho kinachotozwa,
+    ili kiasi kilichoonyeshwa na kilichotozwa kisitofautiane. Kisipotolewa, kinahesabiwa na kiasi_cha_tsh_kwa_usd().
 
     Kama kuna hitilafu, hurejesha APP_URL?error=... (ili UI iweze kuionyesha).
     """
@@ -100,7 +123,10 @@ def anzisha_muamala_wa_pesapal(username, email, kiasi_usd=5.00, sarafu="TZS", si
     # Badilisha sarafu / kiasi (viwango ni vya kukadiria; badilisha ukihitaji)
     sarafu_halisi = str(sarafu).upper().strip()
     if sarafu_halisi == "TZS":
-        kiasi_cha_malipo = float(kiasi_usd) * 2600.00
+        if kiasi_halisi is not None and float(kiasi_halisi) > 0:
+            kiasi_cha_malipo = float(kiasi_halisi)
+        else:
+            kiasi_cha_malipo = kiasi_cha_tsh_kwa_usd(kiasi_usd)
     elif sarafu_halisi == "KES":
         kiasi_cha_malipo = float(kiasi_usd) * 130.00
     else:
