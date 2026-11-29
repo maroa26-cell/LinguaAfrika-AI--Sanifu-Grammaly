@@ -1,7 +1,15 @@
-
 """
 cerebral_cortex.py — Ubongo Mkuu wa Kuchakata Lugha, Tafsiri, Sauti na Dataset.
 Kipaumbele: 1. Google Gemini -> 2. Groq -> 3. OpenAI (Chaguo la Mwisho).
+
+Toleo 2.7 (2026-11-29):
+- Matumizi ya AI kwa kila ombi (kwa ajili ya pricing.py): kupima_matumizi() ni context manager inayojumlisha
+  tokeni za simu ZOTE za Gemini (pamoja na tokeni za 'thinking'), Groq na OpenAI ndani ya ombi moja.
+  Inatumia contextvars, kwa hiyo ni salama hata kama CerebralCortex inashirikiwa kati ya watumiaji wengi.
+  Maandishi ya mtumiaji HAYAhifadhiwi; ni idadi ya tokeni tu.
+- chakata_tafsiri_kamili sasa inarudisha pia 'matumizi' (tokeni na gharama_usd kama pricing.py ipo).
+  Mantiki yake ya awali haikubadilika (imehamia _tafsiri_kamili_ndani).
+- Kwa huduma nyingine (imla, uhariri, kamusi) funika simu kwa:  with kupima_matumizi() as k: ...
 
 Toleo 2.6 (2026-11-29):
 - Marekebisho ya imla ya lugha 12 yanatoka kwenye imla_lugha.py (hiari): elekezo la Whisper kwa kila lugha
@@ -53,6 +61,8 @@ Toleo 2.1 (marekebisho ya ukaguzi):
 
 import io
 import os
+import contextlib
+import contextvars
 import re
 import json
 import logging
@@ -467,6 +477,101 @@ def _aya(t):
     return len(re.findall(r"\n\s*\n", t or ""))
 
 
+# ------------------------------------------------------------------ #
+#  v2.7: MATUMIZI YA AI KWA KILA OMBI (idadi ya tokeni tu, bila maandishi ya mtumiaji)
+# ------------------------------------------------------------------ #
+_KIFUATILIA_SASA = contextvars.ContextVar("kifuatilia_cha_matumizi", default=None)
+
+
+class KifuatiliajiWaMatumizi:
+    """Hujumlisha tokeni za simu zote za AI za ombi MOJA, kwa kila mtoa huduma ('gemini', 'gemini_tts',
+    'groq', 'openai'). Inalingana na pricing.KifuatiliajiWaGharama: ina jumla_usd() na muhtasari().
+    Gharama inahesabiwa kwa bei za Gemini Flash tu (kutoka pricing.py); Groq, OpenAI na TTS hazipigwi bei hapa."""
+
+    def __init__(self):
+        self.mitoa = {}
+        self.modeli_nyingine = False   # kweli kama simu imetumia modeli tofauti na ya kawaida (mfano Pro): gharama ni ya chini ya halisi
+
+    def ongeza(self, mtoa, ingia, toka, modeli_nyingine=False):
+        m = self.mitoa.setdefault(mtoa, {"simu": 0, "ingia": 0, "toka": 0})
+        m["simu"] += 1
+        m["ingia"] += int(ingia or 0)
+        m["toka"] += int(toka or 0)
+        if modeli_nyingine:
+            self.modeli_nyingine = True
+
+    def _unganisha(self, nyingine):
+        for mtoa, m in nyingine.mitoa.items():
+            j = self.mitoa.setdefault(mtoa, {"simu": 0, "ingia": 0, "toka": 0})
+            for k in ("simu", "ingia", "toka"):
+                j[k] += m[k]
+        self.modeli_nyingine = self.modeli_nyingine or nyingine.modeli_nyingine
+
+    def jumla_usd(self):
+        """Gharama ya tokeni za Gemini (Decimal) au None kama pricing.py haipatikani."""
+        try:
+            from pricing import gharama_ya_ai_usd
+        except Exception:
+            return None
+        g = self.mitoa.get("gemini", {"ingia": 0, "toka": 0})
+        return gharama_ya_ai_usd(g["ingia"], g["toka"])
+
+    def muhtasari(self):
+        g = self.mitoa.get("gemini", {"simu": 0, "ingia": 0, "toka": 0})
+        gh = self.jumla_usd()
+        return {"simu": g["simu"], "tokeni_ingia": g["ingia"], "tokeni_toka": g["toka"],
+                "gharama_usd": float(gh) if gh is not None else None,
+                "mitoa": {k: dict(v) for k, v in self.mitoa.items()},
+                "modeli_nyingine": self.modeli_nyingine}
+
+
+@contextlib.contextmanager
+def kupima_matumizi():
+    """with kupima_matumizi() as k: ...  (k.muhtasari(), k.jumla_usd()). Inaweza kuwekwa ndani ya nyingine:
+    matumizi ya ndani yanaongezwa kwenye ya nje."""
+    k = KifuatiliajiWaMatumizi()
+    mzazi = _KIFUATILIA_SASA.get()
+    alama = _KIFUATILIA_SASA.set(k)
+    try:
+        yield k
+    finally:
+        _KIFUATILIA_SASA.reset(alama)
+        if mzazi is not None:
+            mzazi._unganisha(k)
+
+
+def _rekodi_matumizi(mtoa, ingia, toka, modeli_nyingine=False):
+    k = _KIFUATILIA_SASA.get()
+    if k is None:
+        return
+    try:
+        k.ongeza(mtoa, ingia, toka, modeli_nyingine)
+    except Exception as e:  # kipimo hakiwezi kuvunja ombi
+        logger.info("_rekodi_matumizi imeshindwa: %s", type(e).__name__)
+
+
+def _rekodi_gemini(jibu, modeli=None, modeli_msingi=None, mtoa="gemini"):
+    """Rekodi tokeni za jibu la Gemini. Tokeni za 'thinking' zinahesabiwa kama za kutoka (ndivyo Google inavyotoza)."""
+    try:
+        u = getattr(jibu, "usage_metadata", None)
+        if u is None:
+            return
+        ingia = getattr(u, "prompt_token_count", 0) or 0
+        toka = (getattr(u, "candidates_token_count", 0) or 0) + (getattr(u, "thoughts_token_count", 0) or 0)
+        _rekodi_matumizi(mtoa, ingia, toka, bool(modeli and modeli_msingi and modeli != modeli_msingi))
+    except Exception as e:
+        logger.info("_rekodi_gemini imeshindwa: %s", type(e).__name__)
+
+
+def _rekodi_oai(jibu, mtoa):
+    try:
+        u = getattr(jibu, "usage", None)
+        if u is not None:
+            _rekodi_matumizi(mtoa, getattr(u, "prompt_tokens", 0) or 0, getattr(u, "completion_tokens", 0) or 0)
+    except Exception as e:
+        logger.info("_rekodi_oai imeshindwa: %s", type(e).__name__)
+
+
 # v2.5: Gemini inakubali orodha ndogo ya muundo wa sauti. Kivinjari kinaweza kutuma 'audio/x-wav' n.k.
 _MIME_ZA_GEMINI = {"wav": "audio/wav", "mp3": "audio/mp3", "mpeg": "audio/mp3", "ogg": "audio/ogg",
                    "flac": "audio/flac", "aac": "audio/aac", "aiff": "audio/aiff", "aif": "audio/aiff"}
@@ -557,6 +662,7 @@ class CerebralCortex:
                 contents=mtumiaji,
                 config=_config_ya_gemini(GEMINI_TIMEOUT_S, **config_kwargs),
             )
+            _rekodi_gemini(jibu, modeli or self.gemini_modeli, self.gemini_modeli)   # v2.7
             return jibu.text
         except Exception as e:
             logger.warning("_piga_gemini imeshindwa: %s: %s", type(e).__name__, str(e)[:120])
@@ -572,6 +678,7 @@ class CerebralCortex:
         for n, kw in enumerate(majaribio):
             try:
                 j = mteja.chat.completions.create(model=modeli, messages=ujumbe, timeout=60, **kw)
+                _rekodi_oai(j, "groq" if mteja is getattr(self, "groq_client", None) else "openai")   # v2.7
                 return j.choices[0].message.content
             except Exception as e:
                 if n < len(majaribio) - 1 and any(k in str(e).lower() for k in MBAO_ZA_MAKOSA_YA_PARAMETA):
@@ -706,6 +813,14 @@ class CerebralCortex:
         return None
 
     def chakata_tafsiri_kamili(self, maandishi: str, chanzo: str, lengo: str, muktadha: str) -> dict:
+        """v2.7: ni kama _tafsiri_kamili_ndani, pamoja na ufunguo 'matumizi' (tokeni za simu zote za ombi hili na
+        gharama_usd kama pricing.py ipo) kwa ajili ya makato ya salio."""
+        with kupima_matumizi() as k:
+            matokeo = self._tafsiri_kamili_ndani(maandishi, chanzo, lengo, muktadha)
+        matokeo["matumizi"] = k.muhtasari()
+        return matokeo
+
+    def _tafsiri_kamili_ndani(self, maandishi: str, chanzo: str, lengo: str, muktadha: str) -> dict:
         """Mnyororo wa tafsiri: (1) rasimu, (2) ukaguzi wa kanuni, (3) mhariri mkuu (modeli tofauti), (4) uhakiki wa
         kanuni na namba, na marekebisho ya mara moja ikibidi. Matoleo yote hulinganishwa; lile bora ndilo hurudishwa,
         na rasimu ya kwanza daima ni akiba kama mhariri ataharibu kitu. Hurudisha dict: tafsiri, rasimu, hatua, onyo,
@@ -896,6 +1011,7 @@ class CerebralCortex:
                     contents=[types.Part.from_bytes(data=data, mime_type=_mime_ya_gemini(jina, aina)), maelekezo],
                     config=_config_ya_gemini(GEMINI_SAUTI_TIMEOUT_S, temperature=0.0),
                 )
+                _rekodi_gemini(jibu, self.gemini_modeli, self.gemini_modeli)   # v2.7
                 if jibu.text and jibu.text.strip():
                     self.injini_ya_imla = f"Gemini ({self.gemini_modeli})"
                     return jibu.text.strip()
@@ -953,6 +1069,7 @@ class CerebralCortex:
                 ),
             ),
         )
+        _rekodi_gemini(jibu, mtoa="gemini_tts")   # v2.7: haipigwi bei hapa (modeli tofauti)
         return jibu.candidates[0].content.parts[0].inline_data.data
 
     @staticmethod
