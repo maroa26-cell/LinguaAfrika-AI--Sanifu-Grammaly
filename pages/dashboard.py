@@ -12,6 +12,7 @@ import database
 import pesapal_core
 import risiti
 import auth_2fa
+import rejesha_password
 import skin_appearance
 
 str_platform.set_page_config(page_title="Ourworthlinks Business - Premium Hub", layout="wide")
@@ -193,15 +194,20 @@ def _kamilisha_login(username):
 #  HATUA 1: Sign Up / Sign In (username + password)
 # ------------------------------------------------------------------ #
 if gate == "client_auth_s":
-    t1, t2 = str_platform.tabs(["\U0001F4DD MTUMIAJI MPYA (Sign Up)", "\U0001F511 PREMIUM SIGN IN"])
+    t1, t2, t3 = str_platform.tabs(["\U0001F4DD MTUMIAJI MPYA (Sign Up)", "\U0001F511 PREMIUM SIGN IN", "\u2753 NIMESAHAU PASSWORD"])
     with t1:
         un = str_platform.text_input("Username Mpya:")
+        em = str_platform.text_input("Barua pepe (ya kurejesha password ukisahau):")
         pw = str_platform.text_input("Password Mpya:", type="password")
         if str_platform.button("Thibitisha Usajili") and un.strip() and pw.strip():
             kosa_la_usajili = database.thibitisha_data_ya_usajili(un, pw)
+            kosa_la_barua = rejesha_password.kagua_barua(em, un)
             if kosa_la_usajili:
                 str_platform.error(kosa_la_usajili)
+            elif kosa_la_barua:
+                str_platform.error(kosa_la_barua)
             elif database.sajili_mtumiaji_mpya(un.strip(), pw.strip(), "premium user"):
+                rejesha_password.weka_barua(un.strip(), em)
                 str_platform.success("Usajili umekubaliwa! Proceed to Sign In. Utaombwa kuwasha Authenticator mara ya kwanza utakapoingia.")
             else:
                 str_platform.error("Usajili umeshindikana (huenda username tayari ipo).")
@@ -221,6 +227,8 @@ if gate == "client_auth_s":
             else:
                 auth_2fa.rekodi_kosa(un_o)
                 str_platform.error("Username au password si sahihi.")
+    with t3:
+        rejesha_password.onyesha_fomu()
 
 # ------------------------------------------------------------------ #
 #  HATUA 2a: Mara ya kwanza - washa Authenticator (QR + thibitisha msimbo)
