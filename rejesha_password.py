@@ -156,7 +156,11 @@ def omba_msimbo(barua):
     """Hutuma msimbo. Hurudisha ujumbe wa jumla daima (haidhihirishi kama barua ipo)."""
     anzisha()
     b = _safisha_barua(barua)
-    if not _BARUA_RE.match(b) or not barua_imewekwa():
+    if not _BARUA_RE.match(b):
+        print("[rejesha] barua pepe batili; hakuna msimbo uliotumwa", flush=True)
+        return _UJUMBE_JUMLA
+    if not barua_imewekwa():
+        print("[rejesha] EMAIL_SENDER_USER au EMAIL_SENDER_PASSWORD haijawekwa; hakuna msimbo uliotumwa", flush=True)
         return _UJUMBE_JUMLA
     msimbo = None
     sasa = int(time.time())
@@ -168,6 +172,7 @@ def omba_msimbo(barua):
                     (b, sasa - MUDA_WA_MSIMBO_SEK))
         if cur.fetchone()[0] >= KIKOMO_CHA_MAOMBI:
             conn.commit()
+            print("[rejesha] maombi ni mengi mno kwa barua hii (kikomo 3 kwa dakika 15); hakuna msimbo uliotumwa", flush=True)
             return _UJUMBE_JUMLA
         cur.execute("INSERT INTO maombi_ya_rejesha (kitambulisho, wakati) VALUES (?, ?)", (b, sasa))
         cur.execute("SELECT username FROM watumiaji WHERE barua = ? AND hadhi != 'admin'", (b,))
@@ -178,6 +183,9 @@ def omba_msimbo(barua):
             cur.execute("INSERT INTO rejesha_password (username, msimbo_hash, mwisho, majaribio) "
                         "VALUES (?, ?, ?, 0)",
                         (r[0], database._tengeneza_hash(msimbo), sasa + MUDA_WA_MSIMBO_SEK))
+        else:
+            print("[rejesha] hakuna akaunti (isiyo ya admin) yenye barua hii; hakuna msimbo uliotumwa. "
+                  "Akaunti zilizosajiliwa kabla ya kipengele hiki hazina barua pepe.", flush=True)
         conn.commit()
     except Exception as e:
         conn.rollback()
@@ -188,8 +196,9 @@ def omba_msimbo(barua):
     if msimbo:
         try:
             _tuma_barua(b, msimbo)
+            print("[rejesha] msimbo umetumwa kwa Gmail/SMTP (angalia Inbox na Spam)", flush=True)
         except Exception as e:
-            print(f"[rejesha] kutuma barua kumeshindwa: {type(e).__name__}")
+            print(f"[rejesha] kutuma barua kumeshindwa: {type(e).__name__}: {str(e)[:150]}", flush=True)
     return _UJUMBE_JUMLA
 
 
