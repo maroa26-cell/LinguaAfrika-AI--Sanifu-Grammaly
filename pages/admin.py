@@ -404,8 +404,8 @@ if str_platform.sidebar.button("Toka (Log out)", key="admin_toka"):
     str_platform.rerun()
 
 str_platform.markdown("<h2 style='color: #D97706;'>👑 Ourworthlinks Business: Admin Matrix</h2>", unsafe_allow_html=True)
-t_muhtasari, t_wateja, t_malipo, t_kamusi, t_mfumo = str_platform.tabs(
-    ["📊 Muhtasari", "👥 Wateja", "💳 Malipo", "📚 Kamusi (CSV)", "🔧 Hali ya mfumo"])
+t_muhtasari, t_wateja, t_malipo, t_kamusi, t_mfumo, t_ipn = str_platform.tabs(
+    ["📊 Muhtasari", "👥 Wateja", "💳 Malipo", "📚 Kamusi (CSV)", "🔧 Hali ya mfumo", "🔔 Pesapal IPN"])
 
 with t_muhtasari:
     try:
@@ -491,3 +491,36 @@ with t_mfumo:
         str_platform.write(("✅ " if imewekwa else "❌ ") + jina)
     if not hali["DATABASE_URL (Neon, data ya kudumu)"]:
         str_platform.warning("DATABASE_URL haijawekwa: data inaweza kupotea programu ikianzishwa upya.")
+
+with t_ipn:
+    try:
+        import pesapal_core
+    except Exception:
+        pesapal_core = None
+        logging.exception("pesapal_core haikupakiwa")
+    if pesapal_core is None:
+        str_platform.error("pesapal_core.py haikupakiwa. Angalia logs.")
+    else:
+        str_platform.info(f"Mazingira ya sasa ya Pesapal: **{pesapal_core.PESAPAL_ENV}** "
+                          "(sandbox na live zina usajili wa IPN tofauti).")
+        str_platform.caption("IPN lazima iwe URL ya seva ya Render (si ya Streamlit), mfano "
+                             "https://jina-la-seva.onrender.com/pesapal/ipn. Usajili ni mara moja kwa kila mazingira.")
+        ipn_url = str_platform.text_input("URL ya IPN:", value=_siri("PESAPAL_IPN_URL"), key="adm_ipn_url")
+        ipn_aina = str_platform.selectbox("Aina ya ombi (GET inapendekezwa):", ["GET", "POST"], key="adm_ipn_aina")
+        if str_platform.button("Sajili IPN", type="primary", key="adm_ipn_sajili"):
+            ipn_id, kosa = pesapal_core.sajili_ipn_url(ipn_url, ipn_aina)
+            if ipn_id:
+                str_platform.success("IPN imesajiliwa. Nakili ipn_id hii na uiweke kwenye Streamlit Secrets kama PESAPAL_IPN_ID:")
+                str_platform.code(ipn_id)
+            else:
+                str_platform.error(kosa)
+        if str_platform.button("Orodhesha IPN zilizosajiliwa", key="adm_ipn_orodha"):
+            orodha, kosa = pesapal_core.orodha_ya_ipn()
+            if kosa:
+                str_platform.error(kosa)
+            elif not orodha:
+                str_platform.info("Hakuna IPN iliyosajiliwa kwenye mazingira haya bado.")
+            else:
+                safu = ["url", "ipn_id", "ipn_notification_type_description", "ipn_status_decription", "created_date"]
+                str_platform.dataframe(pd.DataFrame([{k: i.get(k, "") for k in safu} for i in orodha]),
+                                       use_container_width=True)
