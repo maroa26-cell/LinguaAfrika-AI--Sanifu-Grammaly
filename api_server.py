@@ -11,6 +11,7 @@ Njia zilezile: /api/chakata, /hariri, /tafsiri  (extension ya zamani haihitaji k
 Njia za mapendekezo: /pendekezo (au /api/pendekezo) -> orodha ya mapendekezo yenye nafasi (offsets)
 Kwa Chrome extension ya Lingual Sanifu:
   GET  /health      -> {"status":"ok"}  (kuamsha seva ya Render; haihitaji ufunguo)
+  GET|POST /pesapal/ipn -> kipokezi cha IPN ya Pesapal (haihitaji X-API-Key; inathibitisha malipo kwa Pesapal)
   POST /v1/kagua    -> {"ok":true,"ai":true,"issues":[{original,suggestion,start,end,label,explanation,hiari}]}
                        (pia: /api/kagua na /kagua)
 
@@ -124,7 +125,7 @@ def angalia_ufunguo():
     """Ikiwa API_KEY imewekwa kwenye Render, omba header ya X-API-Key."""
     if not API_KEY_YA_HUDUMA:
         return None
-    if request.method == "OPTIONS" or request.path in ("/", "/health", "/uchunguzi"):
+    if request.method == "OPTIONS" or request.path in ("/", "/health", "/uchunguzi", "/pesapal/ipn"):
         return None
     ulioletwa = request.headers.get("X-API-Key", "")
     if not _ufunguo_ni_sahihi(ulioletwa):
@@ -1008,6 +1009,14 @@ def afya_ya_seva():
         "hatua_mbili": HATUA_MBILI,
         "kagua_hatua_mbili": KAGUA_HATUA_MBILI,
     })
+
+
+# Kipokezi cha IPN ya Pesapal (faili pesapal_ipn.py). Kikishindwa kupakia, API ya lugha inaendelea kufanya kazi.
+try:
+    from pesapal_ipn import ipn_bp
+    app.register_blueprint(ipn_bp)
+except Exception as _e:
+    print(f"[ipn] kipokezi cha Pesapal hakikupakiwa: {type(_e).__name__}: {_e}", flush=True)
 
 
 if __name__ == "__main__":
