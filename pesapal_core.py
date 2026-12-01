@@ -109,8 +109,18 @@ def _pata_token():
 
     token = data.get("token")
     if not token:
-        print(f"[pesapal] auth no token: {str(data)[:300]}")
-        return None, "Auth_No_Token"
+        # Pesapal hujibu 200 lakini bila token ikiwa funguo si sahihi au hazilingani na mazingira.
+        # Tunaonyesha msimbo wa kosa lao (si siri) ili sababu halisi ionekane.
+        kosa = data.get("error")
+        msimbo = ""
+        if isinstance(kosa, dict):
+            msimbo = str(kosa.get("code") or kosa.get("error_type") or kosa.get("message") or "")
+        elif kosa:
+            msimbo = str(kosa)
+        msimbo = re.sub(r"[^A-Za-z0-9_.-]", "_", msimbo)[:60]
+        print(f"[pesapal] auth no token (mazingira={PESAPAL_ENV}, msingi={PESAPAL_BASE}, "
+              f"urefu wa key={len(consumer_key)}, urefu wa secret={len(consumer_secret)}): {str(data)[:300]}")
+        return None, f"Auth_No_Token_{msimbo}" if msimbo else "Auth_No_Token"
     return token, None
 
 
