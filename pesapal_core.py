@@ -4,7 +4,11 @@ import time
 import uuid
 
 import requests
-import streamlit as st
+
+try:  # Streamlit haihitajiki kwenye seva ya Render (IPN)
+    import streamlit as st
+except Exception:
+    st = None
 
 # ====================================================================== #
 #  PESAPAL API 3.0
@@ -19,7 +23,13 @@ MISINGI_YA_PESAPAL = {
 
 
 def _secret(key, default=""):
-    """Soma Streamlit secret bila kuvunjika kama secrets hazipo."""
+    """Soma thamani kutoka environment variable (Render) kwanza, kisha Streamlit Secrets.
+    Haivunjiki kama Streamlit au secrets hazipo."""
+    v = os.environ.get(key)
+    if v is not None and str(v).strip():
+        return str(v).strip()
+    if st is None:
+        return default
     try:
         return str(st.secrets.get(key, default)).strip()
     except Exception:
@@ -262,6 +272,53 @@ def angalia_hali_ya_malipo(order_tracking_id):
     tokeo["payment_account"] = data.get("payment_account") or ""
     tokeo["raw"] = data
     return tokeo
+
+
+def sajili_ipn_url(url, aina="GET"):
+    """Sajili URL ya IPN kwa Pesapal (mara moja kwa kila mazingira). Hurejesha (ipn_id, ujumbe_wa_kosa).
+    aina = "GET" au "POST": njia ambayo Pesapal itatumia kuiita URL yako.
+    Hakiki anwani ya RegisterIPN kwenye nyaraka za Pesapal ikiwa itabadilika."""
+    aina = str(aina or "GET").upper()
+    if aina not in ("GET", "POST"):
+        return None, "Aina iwe GET au POST."
+    url = str(url or "").strip()
+    if not url.lower().startswith("https://"):
+        return None, "URL ya IPN lazima ianze na https://"
+    token, err = _pata_token()
+    if err:
+        return None, f"Imeshindikana kupata token ({err})."
+    headers = {"Accept": "application/json", "Content-Type": "application/json",
+               "Authorization": f"Bearer {token}"}
+    try:
+        resp = requests.post(f"{PESAPAL_BASE}/api/URLSetup/RegisterIPN", headers=headers,
+                             json={"url": url, "ipn_notification_type": aina}, timeout=20.0)
+        data = resp.json()
+    except Exception as e:
+        print(f"[pesapal] RegisterIPN exception: {e}")
+        return None, "Imeshindikana kuwasiliana na Pesapal."
+    ipn_id = data.get("ipn_id")
+    if resp.status_code != 200 or not ipn_id:
+        print(f"[pesapal] RegisterIPN failed {resp.status_code}: {str(data)[:300]}")
+        return None, f"Pesapal imekataa usajili ({resp.status_code})."
+    return ipn_id, None
+
+
+def orodha_ya_ipn():
+    """IPN zilizosajiliwa kwenye mazingira ya sasa. Hurejesha (orodha, ujumbe_wa_kosa)."""
+    token, err = _pata_token()
+    if err:
+        return [], f"Imeshindikana kupata token ({err})."
+    headers = {"Accept": "application/json", "Content-Type": "application/json",
+               "Authorization": f"Bearer {token}"}
+    try:
+        resp = requests.get(f"{PESAPAL_BASE}/api/URLSetup/GetIpnList", headers=headers, timeout=20.0)
+        data = resp.json()
+    except Exception as e:
+        print(f"[pesapal] GetIpnList exception: {e}")
+        return [], "Imeshindikana kuwasiliana na Pesapal."
+    if resp.status_code != 200 or not isinstance(data, list):
+        return [], f"Pesapal imejibu {resp.status_code}."
+    return data, None
 
 
 def generate_stripe_global_checkout(username, client_package="code_auditor_license", dynamic_cost=49.00):
