@@ -1,4 +1,3 @@
-
 # ==========================================
 # LINGUAAFRIKA AI — SANIFU GRAMMALY
 # API Dependencies — Render
@@ -13,6 +12,11 @@ gunicorn>=22.0.0
 google-genai>=1.0.0
 groq>=0.11.0
 
+# 3. MALIPO NA HIFADHIDATA (kwa kipokezi cha IPN ya Pesapal)
+requests>=2.31.0
+bcrypt>=4.0.0
+psycopg2-binary>=2.9.9
+
 # ==========================================
-# ONLY FIVE PACKAGES REQUIRED
+# PACKAGES NANE ZINAHITAJIKA
 # ==========================================
