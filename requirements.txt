@@ -1,3 +1,4 @@
+
 # requirements.txt — Streamlit Community Cloud
 #
 # Inatumikwa na: app.py, dashboard.py, admin.py, database.py, risiti.py,
@@ -37,6 +38,11 @@ requests>=2.31.0
 bcrypt>=4.0.0
 segno>=1.6.0
 reportlab>=4.0.0
+
+# ---------------------------------------------------------------------------
+# Uthibitisho wa hatua mbili (2FA) wa admin — admin.py (Google Authenticator)
+# ---------------------------------------------------------------------------
+pyotp>=2.9.0
 
 # ---------------------------------------------------------------------------
 # Matini ya video za YouTube — youtube_matini.py (sehemu ya Muhtasari)
