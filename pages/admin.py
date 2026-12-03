@@ -1,34 +1,27 @@
 """
 pages/admin.py: Ukurasa wa Admin (Ourworthlinks Business).
 
-Hatua za kuingia: (1) username + password, (2) OTP ya barua pepe (2FA). Kisha paneli ya admin.
+Hatua za kuingia: (1) username + password, (2) msimbo wa Google Authenticator (TOTP, 2FA).
+Kisha paneli ya admin.
 
-Marekebisho dhidi ya toleo la awali:
-- Faili la awali liliishia mara tu baada ya OTP kuthibitishwa (hakukuwa na paneli).
-- SMTP_SERVER ya chaguo-msingi ilikuwa imeharibika ("://gmail.com"); sasa ni smtp.gmail.com.
-- Ulinganishaji wa password na OTP unatumia hmac.compare_digest.
-- Majaribio ya OTP yanahesabiwa (MAX_OTP_ATTEMPTS), na kufungiwa kwa kuingia kunahifadhiwa
-  pia kwenye hifadhidata (auth_2fa) ili kisiepukwe kwa kufungua kivinjari kipya.
-- Makosa ya hifadhidata ya Postgres/Neon yanakamatwa (si sqlite3.Error tu).
-- set_page_config iko mwanzoni, na muda wa kikao unaisha baada ya dakika 15 bila shughuli.
+Mabadiliko: OTP ya barua pepe (Gmail SMTP) imeondolewa. Sasa inatumia pyotp.
+Hakuna SMTP, kwa hiyo hakuna kinachoweza kuzuiwa na Gmail.
 
-Secrets zinazohitajika: EMAIL_SENDER_USER, EMAIL_SENDER_PASSWORD (Gmail app password),
-ADMIN_OTP_EMAIL, na (ADMIN_USERNAME + ADMIN_PASSWORD) au akaunti ya admin kwenye hifadhidata
-(ADMIN_SEED_PASSWORD). Hiari: SMTP_SERVER (smtp.gmail.com), SMTP_PORT (587).
+Secrets zinazohitajika: ADMIN_TOTP_SECRET (siri ya base32 kutoka tengeneza_totp.py),
+na (ADMIN_USERNAME + ADMIN_PASSWORD) au akaunti ya admin kwenye hifadhidata
+(ADMIN_SEED_PASSWORD).
+requirements.txt: ongeza `pyotp`.
 """
 import hmac
 import io
 import logging
 import os
 import secrets as py_secrets
-import smtplib
-import ssl
 import sys
 import time
-from email.mime.multipart import MIMEMultipart
-from email.mime.text import MIMEText
 
 import pandas as pd
+import pyotp
 import streamlit as str_platform
 
 str_platform.set_page_config(page_title="Ourworthlinks Business - Admin Matrix", layout="wide")
@@ -60,19 +53,17 @@ skin_appearance.inject_premium_glassmorphic_skin()
 MAX_LOGIN_ATTEMPTS = 5
 LOCKOUT_SECONDS = 300
 SESSION_TIMEOUT_SECONDS = 900
-OTP_TTL_SECONDS = 300
-MAX_OTP_ATTEMPTS = 5
+TOTP_STAGE_TTL_SECONDS = 300   # muda wa kuingiza msimbo baada ya password
+MAX_TOTP_ATTEMPTS = 5
 MAX_CSV_BYTES = 5 * 1024 * 1024
 MAX_CSV_ROWS = 20000
 
 for _k, _v in {
     "admin_authenticated": False,
     "otp_verified": False,
-    "generated_otp": None,
-    "otp_email_sent": False,
-    "otp_email_reason": "",
-    "otp_created_at": 0.0,
-    "otp_attempts": 0,
+    "admin_user_name": "",
+    "totp_stage_start": 0.0,
+    "totp_attempts": 0,
     "login_attempts": 0,
     "lockout_until": 0.0,
     "auth_time": 0.0,
@@ -111,64 +102,25 @@ def _rekodi_kosa_db(jina):
         pass
 
 
-def tuma_otp_kwenda_email(otp_code, target_email):
-    """Hutuma OTP ya 2FA kwa barua pepe. Hurudisha (imefanikiwa, sababu)."""
-    sender_email = _siri("EMAIL_SENDER_USER")
-    sender_password = _siri("EMAIL_SENDER_PASSWORD").replace(" ", "")
-    smtp_server = _siri("SMTP_SERVER", "smtp.gmail.com") or "smtp.gmail.com"
+def kagua_msimbo_totp(msimbo):
+    """Hakiki msimbo wa tarakimu 6 wa Google Authenticator. Hurudisha True/False."""
+    siri = _siri("ADMIN_TOTP_SECRET").replace(" ", "").upper()
+    msimbo = "".join(ch for ch in str(msimbo or "") if ch.isdigit())
+    if not siri or len(msimbo) != 6:
+        return False
     try:
-        smtp_port = int(_siri("SMTP_PORT", "587") or 587)
-    except (TypeError, ValueError):
-        return False, "bad_smtp_port"
-    target_email = (target_email or "").strip()
-    if not sender_email or not sender_password or not target_email:
-        return False, "no_secrets"
-
-    msg = MIMEMultipart()
-    msg["From"] = f"Ourworthlinks Business Security <{sender_email}>"
-    msg["To"] = target_email
-    msg["Subject"] = f"2FA Verification Code: {otp_code}"
-    body = f"""
-Hello,
-
-A login attempt was made on the Ourworthlinks Business Management Control Panel.
-Your six-digit administrative verification code is:
-
-{otp_code}
-
-This code expires in 5 minutes. If you did not initiate this login, secure your account.
-
-© 2026 Ourworthlinks Autonomous Suite.
-"""
-    msg.attach(MIMEText(body, "plain"))
-    try:
-        context = ssl.create_default_context()
-        if smtp_port == 465:
-            with smtplib.SMTP_SSL(smtp_server, smtp_port, timeout=20.0, context=context) as server:
-                server.login(sender_email, sender_password)
-                server.send_message(msg)
-        else:
-            with smtplib.SMTP(smtp_server, smtp_port, timeout=20.0) as server:
-                server.ehlo()
-                server.starttls(context=context)
-                server.ehlo()
-                server.login(sender_email, sender_password)
-                server.send_message(msg)
-        return True, "ok"
-    except smtplib.SMTPAuthenticationError:
-        logging.exception("SMTP authentication failed while sending admin OTP.")
-        return False, "auth_failed"
+        # valid_window=1: inaruhusu tofauti ya sekunde 30 za saa ya simu
+        return bool(pyotp.TOTP(siri).verify(msimbo, valid_window=1))
     except Exception:
-        logging.exception("SMTP delivery failed while sending admin OTP.")
-        return False, "smtp_error"
+        logging.exception("TOTP verification failed (siri inaweza kuwa si base32 halali).")
+        return False
 
 
 def funga_kipindi():
     """Safisha hali ya kipindi (log out)."""
     for k, v in {
-        "admin_authenticated": False, "otp_verified": False, "generated_otp": None,
-        "otp_email_sent": False, "otp_email_reason": "", "otp_created_at": 0.0,
-        "otp_attempts": 0, "auth_time": 0.0,
+        "admin_authenticated": False, "otp_verified": False, "admin_user_name": "",
+        "totp_stage_start": 0.0, "totp_attempts": 0, "auth_time": 0.0,
     }.items():
         str_platform.session_state[k] = v
 
@@ -203,14 +155,10 @@ if not str_platform.session_state["admin_authenticated"]:
 
             if ni_sahihi:
                 str_platform.session_state["admin_authenticated"] = True
+                str_platform.session_state["admin_user_name"] = adm_user
                 str_platform.session_state["login_attempts"] = 0
-                code_generated = str(py_secrets.randbelow(900000) + 100000)
-                str_platform.session_state["generated_otp"] = code_generated
-                str_platform.session_state["otp_created_at"] = time.time()
-                str_platform.session_state["otp_attempts"] = 0
-                ok_sent, sababu_sent = tuma_otp_kwenda_email(code_generated, _siri("ADMIN_OTP_EMAIL"))
-                str_platform.session_state["otp_email_sent"] = ok_sent
-                str_platform.session_state["otp_email_reason"] = sababu_sent
+                str_platform.session_state["totp_stage_start"] = time.time()
+                str_platform.session_state["totp_attempts"] = 0
                 str_platform.rerun()
             else:
                 _rekodi_kosa_db(adm_user)
@@ -225,51 +173,52 @@ if not str_platform.session_state["admin_authenticated"]:
     str_platform.stop()
 
 # ------------------------------------------------------------------ #
-#  HATUA YA 2: 2FA (OTP)
+#  HATUA YA 2: 2FA (GOOGLE AUTHENTICATOR / TOTP)
 # ------------------------------------------------------------------ #
 if str_platform.session_state["admin_authenticated"] and not str_platform.session_state["otp_verified"]:
     str_platform.markdown("<h2 style='text-align: center; color: #3B82F6;'>🔐 TWO-FACTOR AUTHENTICATION (2FA SHIELD)</h2>", unsafe_allow_html=True)
-    barua_pepe = _siri("ADMIN_OTP_EMAIL")
 
     col1, col2, col3 = str_platform.columns(3)
     with col2:
-        if time.time() - str_platform.session_state["otp_created_at"] > OTP_TTL_SECONDS:
-            str_platform.error("⏰ Nambari ya siri (OTP) imeisha muda. Tafadhali ingia upya.")
-            if str_platform.button("Rudi Kuingia"):
+        if not _siri("ADMIN_TOTP_SECRET"):
+            str_platform.error("ADMIN_TOTP_SECRET haijawekwa kwenye Streamlit Secrets. "
+                               "Endesha tengeneza_totp.py kwenye kompyuta yako kisha weka siri hiyo kwenye Secrets.")
+            if str_platform.button("Rudi Kuingia", key="totp_rudi_siri"):
                 funga_kipindi()
                 str_platform.rerun()
             str_platform.stop()
 
-        if not str_platform.session_state["otp_email_sent"]:
-            sababu = str_platform.session_state.get("otp_email_reason", "smtp_error")
-            if sababu == "no_secrets":
-                str_platform.error("Mipangilio ya barua pepe haijakamilika. Weka EMAIL_SENDER_USER, EMAIL_SENDER_PASSWORD, na ADMIN_OTP_EMAIL kwenye Streamlit Secrets.")
-            elif sababu == "auth_failed":
-                str_platform.error("Gmail imekataa kuingia. Hakikisha unatumia Google App Password (herufi 16), si nywila ya kawaida ya Gmail.")
-            elif sababu == "bad_smtp_port":
-                str_platform.error("SMTP_PORT si namba halali. Tumia 587 (STARTTLS) au 465 (SSL).")
-            else:
-                str_platform.error("OTP haikutumwa. Angalia SMTP_SERVER, SMTP_PORT, credentials, na logs za hosting.")
-            if str_platform.button("Rudia kuingia baada ya kurekebisha email"):
+        if time.time() - str_platform.session_state["totp_stage_start"] > TOTP_STAGE_TTL_SECONDS:
+            str_platform.error("⏰ Muda wa kuingiza msimbo umeisha. Tafadhali ingia upya.")
+            if str_platform.button("Rudi Kuingia", key="totp_rudi_muda"):
                 funga_kipindi()
                 str_platform.rerun()
             str_platform.stop()
 
-        str_platform.warning(f"OTP imetumwa kwenye barua pepe ya msimamizi: {barua_pepe}")
-        input_otp = str_platform.text_input("Ingiza Nambari ya Siri (6-Digit OTP Code):", max_chars=6, key="otp_input_box")
+        if _imefungwa_db(str_platform.session_state["admin_user_name"]):
+            str_platform.error("🚫 Majaribio mengi yameshindikana. Subiri dakika 15 kisha ujaribu tena.")
+            if str_platform.button("Rudi Kuingia", key="totp_rudi_funga"):
+                funga_kipindi()
+                str_platform.rerun()
+            str_platform.stop()
+
+        str_platform.info("Fungua Google Authenticator kwenye simu yako na uandike msimbo wa tarakimu 6.")
+        input_otp = str_platform.text_input("Msimbo wa Authenticator (tarakimu 6):", max_chars=7, key="otp_input_box",
+                                            placeholder="123456")
         if str_platform.button("Thibitisha Utambulisho wa Utawala", use_container_width=True, type="primary"):
-            if _sawa(input_otp.strip(), str_platform.session_state["generated_otp"]):
+            if kagua_msimbo_totp(input_otp):
                 str_platform.session_state["otp_verified"] = True
                 str_platform.session_state["auth_time"] = time.time()
-                str_platform.session_state["generated_otp"] = None
+                str_platform.session_state["totp_attempts"] = 0
                 str_platform.rerun()
             else:
-                str_platform.session_state["otp_attempts"] += 1
-                if str_platform.session_state["otp_attempts"] >= MAX_OTP_ATTEMPTS:
+                _rekodi_kosa_db(str_platform.session_state["admin_user_name"])
+                str_platform.session_state["totp_attempts"] += 1
+                if str_platform.session_state["totp_attempts"] >= MAX_TOTP_ATTEMPTS:
                     funga_kipindi()
-                    str_platform.error("🚫 Majaribio ya OTP yamezidi. Ingia upya.")
+                    str_platform.error("🚫 Majaribio ya msimbo yamezidi. Ingia upya.")
                     str_platform.stop()
-                str_platform.error(f"OTP si sahihi. (Majaribio {MAX_OTP_ATTEMPTS - str_platform.session_state['otp_attempts']} yamebaki)")
+                str_platform.error(f"Msimbo si sahihi. (Majaribio {MAX_TOTP_ATTEMPTS - str_platform.session_state['totp_attempts']} yamebaki)")
     str_platform.stop()
 
 # ------------------------------------------------------------------ #
@@ -481,9 +430,7 @@ with t_mfumo:
         "GEMINI_API_KEY": bool(_siri("GEMINI_API_KEY") or _siri("GOOGLE_API_KEY")),
         "GROQ_API_KEY": bool(_siri("GROQ_API_KEY") or _siri("CROQ_API_KEY")),
         "OPENAI_API_KEY": bool(_siri("OPENAI_API_KEY")),
-        "EMAIL_SENDER_USER": bool(_siri("EMAIL_SENDER_USER")),
-        "EMAIL_SENDER_PASSWORD": bool(_siri("EMAIL_SENDER_PASSWORD")),
-        "ADMIN_OTP_EMAIL": bool(_siri("ADMIN_OTP_EMAIL")),
+        "ADMIN_TOTP_SECRET (Authenticator)": bool(_siri("ADMIN_TOTP_SECRET")),
         "PESAPAL_CONSUMER_KEY": bool(_siri("PESAPAL_CONSUMER_KEY")),
         "PESAPAL_CONSUMER_SECRET": bool(_siri("PESAPAL_CONSUMER_SECRET")),
     }
