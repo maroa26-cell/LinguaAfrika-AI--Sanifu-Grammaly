@@ -1,3 +1,4 @@
+
 """
 rejesha_password.py (toleo 2): "Nimesahau nenosiri" kwa wateja wa dashboard, kupitia barua pepe.
 
@@ -27,7 +28,8 @@ USALAMA:
 - Msimbo unahifadhiwa kama bcrypt hash, si maandishi wazi.
 
 Secrets zinazotumika:
-  EMAIL_SENDER_USER      anwani ya mtumaji (inayoonekana kwenye From)
+  BREVO_API_KEY          (inapendekezwa) ufunguo wa Brevo API; ukiwepo, barua hutumwa kwa HTTPS, si SMTP
+  EMAIL_SENDER_USER      anwani ya mtumaji (lazima iwe imethibitishwa Brevo kama unatumia API)
   EMAIL_SENDER_PASSWORD  App Password ya Gmail au SMTP key ya Brevo/Resend
   SMTP_SERVER            chaguo-msingi smtp.gmail.com
   SMTP_PORT              chaguo-msingi 587 (465 inapendekezwa kwa Gmail kwenye Streamlit Cloud)
@@ -40,6 +42,7 @@ import ssl
 import time
 from email.message import EmailMessage
 
+import requests
 import streamlit as st
 
 import database
@@ -65,7 +68,8 @@ def _siri(jina, default=""):
 
 
 def barua_imewekwa():
-    return bool(_siri("EMAIL_SENDER_USER") and _siri("EMAIL_SENDER_PASSWORD"))
+    return bool(_siri("EMAIL_SENDER_USER") and
+                (_siri("EMAIL_SENDER_PASSWORD") or _siri("BREVO_API_KEY")))
 
 
 def _safisha_barua(b):
@@ -193,9 +197,34 @@ def _jaribu_kutuma(seva, port, login, nenosiri, m):
             s.send_message(m)
 
 
+def _tuma_kwa_brevo(kwa, msimbo):
+    """Hutuma kupitia Brevo HTTPS API (port 443), bila SMTP."""
+    r = requests.post(
+        "https://api.brevo.com/v3/smtp/email",
+        headers={"api-key": _siri("BREVO_API_KEY"),
+                 "accept": "application/json",
+                 "content-type": "application/json"},
+        json={
+            "sender": {"name": "Ourworthlinks Business", "email": _siri("EMAIL_SENDER_USER")},
+            "to": [{"email": kwa}],
+            "subject": "Msimbo wa kurejesha nenosiri",
+            "textContent": (f"Msimbo wako wa kurejesha nenosiri ni: {msimbo}\n\n"
+                            "Unaisha baada ya dakika 15. Kama hukuomba wewe, puuza ujumbe huu; "
+                            "akaunti yako iko salama."),
+        },
+        timeout=20,
+    )
+    if r.status_code >= 300:
+        raise RuntimeError(f"Brevo {r.status_code}: {r.text[:150]}")
+    print("[rejesha] barua imetumwa kupitia Brevo API", flush=True)
+
+
 def _tuma_barua(kwa, msimbo):
-    """Hutuma barua. Muunganisho ukikatika, hujaribu port nyingine (465 <-> 587).
+    """Hutuma barua. Kama BREVO_API_KEY ipo, hutumia Brevo API; vinginevyo SMTP.
+    SMTP ikikatika, hujaribu port nyingine (465 <-> 587).
     Makosa ya kuingia (nenosiri) au ya mpokeaji hayajaribiwi tena; yanarushwa moja kwa moja."""
+    if _siri("BREVO_API_KEY"):
+        return _tuma_kwa_brevo(kwa, msimbo)
     mtumaji = _siri("EMAIL_SENDER_USER")
     login = _siri("SMTP_LOGIN") or mtumaji
     nenosiri = _siri("EMAIL_SENDER_PASSWORD").replace(" ", "")
@@ -235,7 +264,17 @@ def jaribu_smtp():
         (st.success if ok else st.error)(ujumbe)
     """
     if not barua_imewekwa():
-        return False, "EMAIL_SENDER_USER au EMAIL_SENDER_PASSWORD haijawekwa kwenye Secrets."
+        return False, "EMAIL_SENDER_USER na (EMAIL_SENDER_PASSWORD au BREVO_API_KEY) hazijawekwa kwenye Secrets."
+    if _siri("BREVO_API_KEY"):
+        try:
+            r = requests.get("https://api.brevo.com/v3/account",
+                             headers={"api-key": _siri("BREVO_API_KEY"), "accept": "application/json"},
+                             timeout=20)
+            if r.status_code == 200:
+                return True, "Brevo API key ni sahihi."
+            return False, f"Brevo {r.status_code}: {r.text[:120]}"
+        except Exception as e:
+            return False, f"Brevo imeshindwa: {type(e).__name__}: {str(e)[:100]}"
     mtumaji = _siri("EMAIL_SENDER_USER")
     login = _siri("SMTP_LOGIN") or mtumaji
     nenosiri = _siri("EMAIL_SENDER_PASSWORD").replace(" ", "")
@@ -290,7 +329,7 @@ def omba_msimbo(barua):
         print("[rejesha] barua pepe batili; hakuna msimbo uliotumwa", flush=True)
         return _UJUMBE_JUMLA
     if not barua_imewekwa():
-        print("[rejesha] EMAIL_SENDER_USER au EMAIL_SENDER_PASSWORD haijawekwa; hakuna msimbo uliotumwa", flush=True)
+        print("[rejesha] EMAIL_SENDER_USER na (EMAIL_SENDER_PASSWORD au BREVO_API_KEY) hazijawekwa; hakuna msimbo uliotumwa", flush=True)
         return _UJUMBE_JUMLA
     msimbo = None
     jina = None
