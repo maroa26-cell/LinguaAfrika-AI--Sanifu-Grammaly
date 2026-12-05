@@ -21,6 +21,15 @@ skin_appearance.inject_premium_glassmorphic_skin()
 str_platform.markdown("<h1 style='text-align: center; color: #D97706; font-weight: 900;'>\U0001F510 OURWORTHLINKS BUSINESS PREMIUM HUB</h1>", unsafe_allow_html=True)
 str_platform.write("---")
 
+# Kitufe cha kutoka na kurudi mwanzo (app kuu) - kinaonekana hatua zote za ukurasa huu
+_rudi_c, _ = str_platform.columns([1, 3])
+with _rudi_c:
+    if str_platform.button("\u2B05\uFE0F Rudi Mwanzo", key="dash_rudi_mwanzo", use_container_width=True):
+        try:
+            str_platform.switch_page("app.py")
+        except Exception:
+            str_platform.error("Imeshindikana kurudi mwanzo. Tumia kitufe cha 'Back' cha kivinjari.")
+
 # ------------------------------------------------------------------ #
 #  WEBHOOK / CALLBACK: Mteja amerudi kutoka Pesapal
 #  USALAMA: HATUAMINI kigezo 'status' kutoka URL. Tunahakiki hali
