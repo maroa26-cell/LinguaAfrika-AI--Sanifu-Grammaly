@@ -358,36 +358,11 @@ str_platform.markdown(
     unsafe_allow_html=True)
 str_platform.write("---")
 
-kasi_ya_radi = (time.time() - muda_mwanzo) * 1000
-
 if "freemium_words_used" not in str_platform.session_state:
     str_platform.session_state["freemium_words_used"] = 0
 
 maneno_yaliyotumika = str_platform.session_state["freemium_words_used"]
 maneno_yaliyobaki = max(0, 600 - maneno_yaliyotumika)
-rada_nafasi = str_platform.sidebar.empty()
-
-
-def onyesha_rada():
-    baki = max(0, 600 - str_platform.session_state["freemium_words_used"])
-    rada_kichwa = html.escape(tr("rada_title"))
-    rada_salio = html.escape(tr("free_balance"))
-    rada_maneno = html.escape(tr("words_unit"))
-    kodi = f"""
-    <div style='background: linear-gradient(135deg, #1E293B 0%, #0F172A 100%); border: 2px solid #D97706; padding: 18px; border-radius: 14px; margin-bottom: 20px; box-shadow: 0 10px 25px rgba(217,119,6,0.15);'>
-        <p style='color: #D97706; font-size: 13px; margin: 0 0 10px 0; text-align: center; font-weight: 900; letter-spacing: {_LS1};'>{rada_kichwa}</p>
-        <p style='color: #F59E0B; font-size: 13px; margin: 0;'>\U0001F381 <b>{rada_salio}:</b> {baki}/600 {rada_maneno}</p>
-        <p style='color: #34D399; font-size: 13px; margin: 6px 0 0 0;'>\U0001F6E1\uFE0F <b>OWTHS Filter:</b> \U0001F7E2 100% Active</p>
-        <p style='color: #34D399; font-size: 13px; margin: 6px 0;'>\u26A1 <b>Synapse Latency:</b> {kasi_ya_radi:.3f}ms</p>
-        <hr style='border-color: rgba(255,255,255,0.05); margin: 8px 0;'>
-        <p style='color: #94A3B8; font-size: 11px; margin: 0; text-align: center;'>Status: {self_healing_status}</p>
-    </div>
-    """
-    rada_nafasi.markdown("".join(l.strip() for l in kodi.splitlines()), unsafe_allow_html=True)
-
-
-onyesha_rada()
-
 str_platform.sidebar.markdown(
     f"<p style='color: #94A3B8; font-size: 12px; font-weight: 800; letter-spacing: {_LS1}; "
     f"margin-bottom: 5px;'>{html.escape(tr('services_heading'))}</p>",
@@ -440,7 +415,6 @@ def _tafsiri_ya_video(maandishi, kutoka, kwenda):
     vipande = muhtasari.gawa_kwa_maneno(maandishi, 400)
     matokeo = [ubongo.chakata_tafsiri_pacha(v, kutoka, kwenda, "Kawaida") for v in vipande]
     str_platform.session_state["freemium_words_used"] += maneno
-    onyesha_rada()
     return "\n\n".join(matokeo)
 
 
@@ -464,7 +438,6 @@ def _fanya_tafsiri(maandishi_t, lugha_chanzo, lugha_lengwa, muktadha_chaguo):
         }
         str_platform.session_state.pop("tafsiri_sauti_lengo", None)
         str_platform.session_state.pop("tafsiri_sauti_asili", None)
-        onyesha_rada()
 
 
 def _pc_endelea(sahihisha):
@@ -533,7 +506,6 @@ if "mhariri" in chaguo_menyu:
                 if h != str_platform.session_state.get("mhariri_billed_hash"):
                     str_platform.session_state["freemium_words_used"] += matokeo_pro["maneno"]
                     str_platform.session_state["mhariri_billed_hash"] = h
-                    onyesha_rada()
         except Exception as e:
             onyesha_hitilafu("kuendesha Mhariri Pro", e)
 
