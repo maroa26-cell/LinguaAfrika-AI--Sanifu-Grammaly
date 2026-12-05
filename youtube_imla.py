@@ -1,9 +1,18 @@
-"""youtube_imla.py  v1.0
+"""youtube_imla.py  v1.1
 Kipengele cha Lingual Africa Sanifu: mteja anaweka kiungo cha YouTube, mfumo unaandika
 maneno yote ya video, UNAYAHARIRI kabla ya kumpa matokeo, kisha anapata kitufe cha kunakili.
 
 Hautozwi salio la maneno 600 (kama Muhtasari na Ukaguzi wa Pili).
-Chanzo cha maneno: manukuu (captions) ya YouTube kupitia kifurushi `youtube-transcript-api`.
+Chanzo cha maneno: manukuu (captions) ya YouTube kupitia kifurushi `youtube-transcript-api`,
+na akiba ya Gemini (kusikiliza video moja kwa moja).
+
+Mabadiliko ya v1.1:
+  - Kikomo cha matumizi kwa watumiaji wa bure (video KIKOMO_VIDEO_BURE kwa kipindi, na
+    maneno KIKOMO_MANENO_BURE kwa video). Premium hana kikomo cha idadi ya video.
+  - Proxy: Secret YOUTUBE_PROXY_URL sasa inasomwa (inapunguza kuzuiwa kwa seva za cloud na YouTube).
+  - Aya hazipotei tena (gawa_vipande na ukataji wa video ndefu).
+  - Majina ya lugha 12 yanatambulika; "Kutoka lugha" inaweza kurekebishwa na mteja.
+  - _toa_maandishi haionyeshi JSON ghafi; _ni_kikomo haikosei tena kwa namba 429 ndani ya maandishi.
 
 Matumizi kwenye app.py:
     import youtube_imla
@@ -12,6 +21,8 @@ Matumizi kwenye app.py:
         youtube_imla.onyesha_youtube_imla(
             piga_ai=_piga_ai,
             piga_ai_kina=_piga_ai_kina if _UTHIBITISHO_WA_PRO else None,
+            tafsiri_fn=_tafsiri_ya_video,
+            ni_premium=ni_premium,
         )
 """
 import html
@@ -37,12 +48,38 @@ ORODHA_YA_TAFSIRI = [
     "Kichina (Mandarin)", "Kireno (Portugu\u00eas)", "Kizulu (isiZulu)", "Setswana (Botswana)",
     "Kinyarwanda", "Kiganda (Luganda)", "Lingala", "Kichewa",
 ]
-_MAJINA_YA_LUGHA = {"sw": "Kiswahili", "en": "Kiingereza (English)", "fr": "Kifaransa",
-                    "ar": "Kiarabu", "pt": "Kireno (Portugu\u00eas)", "zh": "Kichina (Mandarin)"}
+# Majina ya lugha zote 12 za orodha ya tafsiri, kwa msimbo wa herufi 2
+_MAJINA_YA_LUGHA = {
+    "sw": "Kiswahili", "en": "Kiingereza (English)", "fr": "Kifaransa", "ar": "Kiarabu",
+    "zh": "Kichina (Mandarin)", "pt": "Kireno (Portugu\u00eas)", "zu": "Kizulu (isiZulu)",
+    "tn": "Setswana (Botswana)", "rw": "Kinyarwanda", "lg": "Kiganda (Luganda)",
+    "ln": "Lingala", "ny": "Kichewa",
+}
+# Gemini inaweza kurudisha msimbo wa herufi 3; tunaubadilisha kuwa wa herufi 2
+_MIBADALA_YA_MISIMBO = {
+    "swa": "sw", "eng": "en", "fra": "fr", "fre": "fr", "ara": "ar", "por": "pt",
+    "zho": "zh", "chi": "zh", "zul": "zu", "tsn": "tn", "kin": "rw", "lug": "lg",
+    "lin": "ln", "nya": "ny",
+}
 
-MANENO_KWA_KIPANDE = 800     # ukubwa wa kipande kimoja cha uhariri (vipande vichache = simu chache za AI)
-KIKOMO_CHA_MANENO = 30000     # kinga ya video ndefu mno
+MANENO_KWA_KIPANDE = 800      # ukubwa wa kipande kimoja cha uhariri (vipande vichache = simu chache za AI)
+KIKOMO_CHA_MANENO = 30000     # kinga ya video ndefu mno (Premium)
+KIKOMO_VIDEO_BURE = 2         # video ngapi mtumiaji wa bure anaruhusiwa kwa kipindi kimoja
+KIKOMO_MANENO_BURE = 8000     # maneno mengi zaidi kwa video moja kwa mtumiaji wa bure
 _MUHURI = "yt_imla_"
+
+
+def _jina_la_lugha(msimbo, mbadala=None):
+    """Jina la lugha (kwa orodha ya tafsiri) kutoka msimbo kama 'sw', 'en-US', 'zul'.
+    Msimbo usiojulikana ('und') ukipewa, hutumia lugha aliyochagua mteja, au Kiswahili."""
+    b = str(msimbo or "").lower().replace("_", "-").split("-")[0]
+    b = _MIBADALA_YA_MISIMBO.get(b, b)
+    j = _MAJINA_YA_LUGHA.get(b)
+    if j:
+        return j
+    if mbadala in ORODHA_YA_TAFSIRI:
+        return mbadala
+    return "Kiswahili"
 
 
 # ----------------------------------------------------------------------------------------
@@ -91,12 +128,35 @@ def _maandishi_ya_kipande(s):
     return getattr(s, "text", "") or ""
 
 
+def _secret(jina):
+    try:
+        return str(st.secrets.get(jina) or "").strip()
+    except Exception:
+        return ""
+
+
+def _proxy_url():
+    """Proxy ya hiari (YOUTUBE_PROXY_URL kwenye Secrets), mf. http://mtumiaji:nenosiri@mwenyeji:bandari.
+    YouTube huzuia IP za seva za cloud; proxy ya makazi inapunguza tatizo hilo."""
+    return _secret("YOUTUBE_PROXY_URL")
+
+
 def _orodha_ya_manukuu(video_id):
     from youtube_transcript_api import YouTubeTranscriptApi
-    try:
-        return YouTubeTranscriptApi().list(video_id)          # toleo jipya (>=1.0)
-    except (TypeError, AttributeError):
-        return YouTubeTranscriptApi.list_transcripts(video_id)  # toleo la zamani
+    proxy = _proxy_url()
+    try:  # toleo jipya (>=1.0)
+        if proxy:
+            from youtube_transcript_api.proxies import GenericProxyConfig
+            api = YouTubeTranscriptApi(proxy_config=GenericProxyConfig(http_url=proxy, https_url=proxy))
+        else:
+            api = YouTubeTranscriptApi()
+        return api.list(video_id)
+    except (TypeError, AttributeError, ImportError):
+        pass
+    # toleo la zamani (0.x)
+    if proxy:
+        return YouTubeTranscriptApi.list_transcripts(video_id, proxies={"http": proxy, "https": proxy})
+    return YouTubeTranscriptApi.list_transcripts(video_id)
 
 
 def vuta_manukuu(video_id, lugha=None):
@@ -154,13 +214,6 @@ def vuta_manukuu(video_id, lugha=None):
 # ----------------------------------------------------------------------------------------
 # 2b. Akiba: Gemini isikilize video moja kwa moja (inafanya kazi hata YouTube ikizuia seva)
 # ----------------------------------------------------------------------------------------
-def _secret(jina):
-    try:
-        return str(st.secrets.get(jina) or "").strip()
-    except Exception:
-        return ""
-
-
 def _gemini_key_ya_youtube():
     """Ufunguo wa pekee wa YouTube (salio lake lenyewe). Tupu kama haujawekwa."""
     return _secret("GEMINI_API_KEY_YOUTUBE")
@@ -195,10 +248,7 @@ def _chagua_modeli(client):
 
 
 def _debug_imewashwa():
-    try:
-        return str(st.secrets.get("AI_DEBUG") or "").strip().lower() in ("1", "true", "yes", "ndiyo")
-    except Exception:
-        return False
+    return _secret("AI_DEBUG").lower() in ("1", "true", "yes", "ndiyo")
 
 
 def _modeli_ya_flash_ya_hivi_karibuni(client):
@@ -213,7 +263,9 @@ def _modeli_ya_flash_ya_hivi_karibuni(client):
 
 
 def _ni_kikomo(t):
-    return "429" in t or "quota" in t or "resource_exhausted" in t
+    """Kikomo cha matumizi (429 / quota). Namba 429 lazima isimame peke yake, si sehemu ya namba nyingine."""
+    return bool(re.search(r"(?<!\d)429(?!\d)", t)) or "quota" in t or "resource_exhausted" in t \
+        or "rate limit" in t
 
 
 def _ni_hitilafu_ya_seva(e):
@@ -251,7 +303,8 @@ def nakili_kwa_gemini(video_id, lugha_jina="Tambua yenyewe"):
     """Gemini inapokea kiungo cha video ya umma na kuandika maneno yote. Hurudisha (matini, msimbo_wa_lugha)."""
     key = _gemini_key()
     if not key:
-        raise KosaLaYouTube("Ufunguo wa Gemini wa YouTube (GEMINI_API_KEY_YOUTUBE) haupo kwenye Secrets, kwa hiyo siwezi kusikiliza video moja kwa moja.")
+        raise KosaLaYouTube("Ufunguo wa Gemini haupo kwenye Secrets (GEMINI_API_KEY_YOUTUBE au GEMINI_API_KEY), "
+                            "kwa hiyo siwezi kusikiliza video moja kwa moja.")
     try:
         from google import genai
         from google.genai import types
@@ -356,12 +409,44 @@ def nakili_kwa_gemini(video_id, lugha_jina="Tambua yenyewe"):
         raise KosaLaYouTube("Gemini haikupata hotuba ya kutosha kwenye video hii.")
     return maandishi, msimbo
 
+
 # ----------------------------------------------------------------------------------------
 # 3. Uhariri wa AI (kwa vipande, bila kufupisha)
 # ----------------------------------------------------------------------------------------
+def kata_kwa_maneno(matini, kikomo):
+    """Kata matini ibaki na maneno `kikomo` ya kwanza, bila kupoteza mistari mipya/aya."""
+    for n, m in enumerate(re.finditer(r"\S+", matini), start=1):
+        if n == kikomo:
+            return matini[:m.end()]
+    return matini
+
+
 def gawa_vipande(matini, ukubwa=MANENO_KWA_KIPANDE):
-    maneno = matini.split()
-    return [" ".join(maneno[i:i + ukubwa]) for i in range(0, len(maneno), ukubwa)]
+    """Gawa matini kwa vipande vya takriban `ukubwa` maneno, ukihifadhi aya (mistari mitupu).
+    Aya moja ndefu kuliko `ukubwa` inagawanywa kwa maneno."""
+    aya = [a.strip() for a in re.split(r"\n\s*\n", str(matini or "").strip()) if a.strip()]
+    vipande, sasa, hesabu = [], [], 0
+
+    def toa():
+        nonlocal sasa, hesabu
+        if sasa:
+            vipande.append("\n\n".join(sasa))
+        sasa, hesabu = [], 0
+
+    for a in aya:
+        maneno = a.split()
+        n = len(maneno)
+        if n > ukubwa:
+            toa()
+            for i in range(0, n, ukubwa):
+                vipande.append(" ".join(maneno[i:i + ukubwa]))
+            continue
+        if hesabu + n > ukubwa:
+            toa()
+        sasa.append(a)
+        hesabu += n
+    toa()
+    return vipande
 
 
 def _mfumo_wa_uhariri(msimbo_lugha, sanifu):
@@ -382,16 +467,30 @@ def _mfumo_wa_uhariri(msimbo_lugha, sanifu):
 
 
 def _toa_maandishi(jibu):
+    """Toa maandishi yaliyohaririwa kutoka kwa jibu la AI. Hurudisha "" kama jibu ni JSON iliyoharibika
+    ambayo haiwezi kusomwa (ili kipande asili kitumike badala ya kuonyesha alama za JSON)."""
     if isinstance(jibu, dict):
         return str(jibu.get("maandishi") or "").strip()
     if isinstance(jibu, str):
         s = jibu.strip()
+        safi = re.sub(r"^```(?:json)?|```$", "", s, flags=re.M).strip()
         try:
-            d = json.loads(re.sub(r"^```(?:json)?|```$", "", s, flags=re.M).strip())
+            d = json.loads(safi)
             if isinstance(d, dict):
                 return str(d.get("maandishi") or "").strip()
+            return ""
         except Exception:
-            return s
+            pass
+        if safi.startswith("{"):
+            # JSON imekatika au imeharibika: jaribu kutoa thamani ya "maandishi" kwa mkono
+            m = re.search(r'"maandishi"\s*:\s*"((?:[^"\\]|\\.)*)', safi, flags=re.S)
+            if m:
+                try:
+                    return json.loads('"' + m.group(1) + '"').strip()
+                except Exception:
+                    return m.group(1).replace("\\n", "\n").replace('\\"', '"').strip()
+            return ""
+        return s
     return ""
 
 
@@ -432,10 +531,17 @@ def kitufe_cha_kunakili(matini, ufunguo):
 # ----------------------------------------------------------------------------------------
 # 5. Kiolesura
 # ----------------------------------------------------------------------------------------
-def onyesha_youtube_imla(piga_ai, piga_ai_kina=None, tafsiri_fn=None, ufunguo="yt"):
+def onyesha_youtube_imla(piga_ai, piga_ai_kina=None, tafsiri_fn=None, ufunguo="yt", ni_premium=False):
+    """piga_ai_kina imehifadhiwa kwa ulinganifu na app.py (haitumiki bado).
+    ni_premium=True: hakuna kikomo cha idadi ya video na maneno ni hadi KIKOMO_CHA_MANENO."""
     k = lambda n: f"{_MUHURI}{ufunguo}_{n}"
     # Ufunguo wa YouTube ukiwekwa, uhariri nao unatumia salio lake (si la ufunguo mkuu)
     ai_hariri = _piga_ai_ya_youtube if _gemini_key_ya_youtube() else piga_ai
+    kikomo_maneno = KIKOMO_CHA_MANENO if ni_premium else KIKOMO_MANENO_BURE
+
+    def _hesabu_video():
+        st.session_state[k("idadi")] = st.session_state.get(k("idadi"), 0) + 1
+
     st.caption("Weka kiungo cha video ya YouTube. Mfumo utaandika maneno yote ya video, "
                "utayahariri, kisha utakupa nafasi ya kunakili. Hautozwi salio la maneno.")
 
@@ -459,15 +565,20 @@ def onyesha_youtube_imla(piga_ai, piga_ai_kina=None, tafsiri_fn=None, ufunguo="y
                            "(kinachoonekana kama youtube.com/watch?v=... au youtu.be/...).")
             else:
                 st.warning("Kiungo hakionekani kuwa cha video ya YouTube. Angalia kisha ujaribu tena.")
+        elif not ni_premium and st.session_state.get(k("idadi"), 0) >= KIKOMO_VIDEO_BURE:
+            st.warning(f"Umefikia kikomo cha video {KIKOMO_VIDEO_BURE} za bure kwa kipindi hiki. "
+                       "Pata Premium kupitia kitufe cha malipo kwenye sidebar, au ingia kama tayari una Premium.")
         else:
             upau = st.progress(0.0, text="Inavuta maneno ya video...")
             asili, chanzo = None, "manukuu"
             try:
                 asili, msimbo, ya_mashine = vuta_manukuu(vid, LUGHA_ZA_MANUKUU[lugha_jina])
+                _hesabu_video()
             except KosaLaYouTube as e1:
                 print(f"[youtube_imla] manukuu hayakupatikana: {e1}")
                 upau.progress(0.1, text="Manukuu hayapatikani. Inasikiliza sauti ya video kupitia Gemini "
                                         "(inaweza kuchukua dakika chache kwa video ndefu)...")
+                _hesabu_video()   # njia hii ina gharama hata ikishindwa, kwa hiyo inahesabiwa
                 try:
                     asili, msimbo = nakili_kwa_gemini(vid, lugha_jina)
                     ya_mashine, chanzo = False, "gemini"
@@ -477,9 +588,12 @@ def onyesha_youtube_imla(piga_ai, piga_ai_kina=None, tafsiri_fn=None, ufunguo="y
                     asili = None
             if asili:
                 maneno = len(asili.split())
-                if maneno > KIKOMO_CHA_MANENO:
-                    asili = " ".join(asili.split()[:KIKOMO_CHA_MANENO])
-                    st.info(f"Video ni ndefu sana; nimeandika maneno {KIKOMO_CHA_MANENO} ya kwanza.")
+                if maneno > kikomo_maneno:
+                    asili = kata_kwa_maneno(asili, kikomo_maneno)
+                    ujumbe = f"Video ni ndefu sana; nimeandika maneno {kikomo_maneno:,} ya kwanza."
+                    if not ni_premium:
+                        ujumbe += f" Premium inaruhusu hadi maneno {KIKOMO_CHA_MANENO:,}."
+                    st.info(ujumbe)
                 vipande = gawa_vipande(asili)
                 matokeo, yaliyohaririwa = [], 0
                 for n, kp in enumerate(vipande, start=1):
@@ -495,12 +609,18 @@ def onyesha_youtube_imla(piga_ai, piga_ai_kina=None, tafsiri_fn=None, ufunguo="y
                 upau.empty()
                 st.session_state[k("matokeo")] = {
                     "vid": vid, "kichwa": _kichwa_cha_video(vid), "lugha": msimbo,
+                    "lugha_chaguo": lugha_jina,
                     "mashine": ya_mashine, "chanzo": chanzo, "asili": asili,
                     "mhariri": "\n\n".join(matokeo),
                     "vipande": len(vipande), "vimehaririwa": yaliyohaririwa,
                     "ilihaririwa": hariri_wazi,
                 }
                 st.session_state[k("eneo")] = st.session_state[k("matokeo")]["mhariri"]
+
+    if not ni_premium:
+        _imetumika = min(st.session_state.get(k("idadi"), 0), KIKOMO_VIDEO_BURE)
+        st.caption(f"Mtumiaji wa bure: video {_imetumika} kati ya {KIKOMO_VIDEO_BURE} kwa kipindi hiki, "
+                   f"hadi maneno {KIKOMO_MANENO_BURE:,} kwa video. Premium: video bila kikomo cha idadi.")
 
     m = st.session_state.get(k("matokeo"))
     if not m:
@@ -546,31 +666,36 @@ def onyesha_youtube_imla(piga_ai, piga_ai_kina=None, tafsiri_fn=None, ufunguo="y
     with st.expander("Angalia maandishi ya asili (kabla ya uhariri)"):
         st.text_area("Asili:", m["asili"], height=200, key=k("asili_eneo"), disabled=True)
 
-
     # --- Tafsiri ---
     st.markdown("---")
     st.markdown("**\U0001F500 Tafsiri maandishi haya**")
     if tafsiri_fn is None:
         st.caption("Tafsiri haijaunganishwa (pitisha tafsiri_fn kwenye app.py).")
         return
-    jina_la_chanzo = next((j for kd, j in _MAJINA_YA_LUGHA.items()
-                           if str(m["lugha"]).lower().startswith(kd)), "Kiswahili")
-    lengo_msingi = "Kiingereza (English)" if jina_la_chanzo == "Kiswahili" else "Kiswahili"
+    jina_la_chanzo = _jina_la_lugha(m["lugha"], m.get("lugha_chaguo"))
     t1, t2 = st.columns(2)
     with t1:
-        st.text_input("Kutoka lugha:", jina_la_chanzo, disabled=True, key=k("t_chanzo"))
+        # Mteja anaweza kurekebisha lugha ya chanzo kama utambuzi si sahihi
+        chanzo_lugha = st.selectbox("Kutoka lugha:", ORODHA_YA_TAFSIRI,
+                                    index=ORODHA_YA_TAFSIRI.index(jina_la_chanzo),
+                                    key=k("t_chanzo_" + m["vid"]))
+    lengo_msingi = "Kiingereza (English)" if chanzo_lugha == "Kiswahili" else "Kiswahili"
     with t2:
         lengo = st.selectbox("Kwenda lugha:", ORODHA_YA_TAFSIRI,
-                             index=ORODHA_YA_TAFSIRI.index(lengo_msingi), key=k("t_lengo"))
-    st.caption("Tafsiri inakata salio la maneno 600 (kama Mtafsiri wa kawaida).")
+                             index=ORODHA_YA_TAFSIRI.index(lengo_msingi),
+                             key=k("t_lengo_" + m["vid"]))
+    st.caption("Tafsiri inakata salio la maneno 600 (kama Mtafsiri wa kawaida); Premium hana kikomo.")
     if st.button("\U0001F500 Tafsiri sasa", key=k("t_kitufe")):
-        with st.spinner("Inatafsiri..."):
-            try:
-                st.session_state[k("tafsiri")] = tafsiri_fn(toleo, jina_la_chanzo, lengo)
-                st.session_state[k("tafsiri_lengo")] = lengo
-            except Exception as e:
-                st.session_state.pop(k("tafsiri"), None)
-                st.error(str(e))
+        if chanzo_lugha == lengo:
+            st.warning("Lugha ya chanzo na lengo ni ileile. Chagua lugha tofauti.")
+        else:
+            with st.spinner("Inatafsiri..."):
+                try:
+                    st.session_state[k("tafsiri")] = tafsiri_fn(toleo, chanzo_lugha, lengo)
+                    st.session_state[k("tafsiri_lengo")] = lengo
+                except Exception as e:
+                    st.session_state.pop(k("tafsiri"), None)
+                    st.error(str(e))
     if st.session_state.get(k("tafsiri")):
         st.text_area(f"Tafsiri ({st.session_state.get(k('tafsiri_lengo'), '')}):",
                      st.session_state[k("tafsiri")], height=300, key=k("t_eneo"))
