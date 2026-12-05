@@ -363,6 +363,23 @@ if "freemium_words_used" not in str_platform.session_state:
 
 maneno_yaliyotumika = str_platform.session_state["freemium_words_used"]
 maneno_yaliyobaki = max(0, 600 - maneno_yaliyotumika)
+rada_nafasi = str_platform.sidebar.empty()
+
+
+def onyesha_salio():
+    baki = max(0, 600 - str_platform.session_state["freemium_words_used"])
+    salio_lebo = html.escape(tr("free_balance"))
+    salio_maneno = html.escape(tr("words_unit"))
+    kodi = f"""
+    <div style='background: linear-gradient(135deg, #1E293B 0%, #0F172A 100%); border: 2px solid #D97706; padding: 14px 18px; border-radius: 14px; margin-bottom: 20px; box-shadow: 0 10px 25px rgba(217,119,6,0.15);'>
+        <p style='color: #F59E0B; font-size: 14px; margin: 0; text-align: center;'>\U0001F381 <b>{salio_lebo}:</b> {baki}/600 {salio_maneno}</p>
+    </div>
+    """
+    rada_nafasi.markdown("".join(l.strip() for l in kodi.splitlines()), unsafe_allow_html=True)
+
+
+onyesha_salio()
+
 str_platform.sidebar.markdown(
     f"<p style='color: #94A3B8; font-size: 12px; font-weight: 800; letter-spacing: {_LS1}; "
     f"margin-bottom: 5px;'>{html.escape(tr('services_heading'))}</p>",
@@ -415,6 +432,7 @@ def _tafsiri_ya_video(maandishi, kutoka, kwenda):
     vipande = muhtasari.gawa_kwa_maneno(maandishi, 400)
     matokeo = [ubongo.chakata_tafsiri_pacha(v, kutoka, kwenda, "Kawaida") for v in vipande]
     str_platform.session_state["freemium_words_used"] += maneno
+    onyesha_salio()
     return "\n\n".join(matokeo)
 
 
@@ -438,6 +456,7 @@ def _fanya_tafsiri(maandishi_t, lugha_chanzo, lugha_lengwa, muktadha_chaguo):
         }
         str_platform.session_state.pop("tafsiri_sauti_lengo", None)
         str_platform.session_state.pop("tafsiri_sauti_asili", None)
+        onyesha_salio()
 
 
 def _pc_endelea(sahihisha):
@@ -506,6 +525,7 @@ if "mhariri" in chaguo_menyu:
                 if h != str_platform.session_state.get("mhariri_billed_hash"):
                     str_platform.session_state["freemium_words_used"] += matokeo_pro["maneno"]
                     str_platform.session_state["mhariri_billed_hash"] = h
+                    onyesha_salio()
         except Exception as e:
             onyesha_hitilafu("kuendesha Mhariri Pro", e)
 
