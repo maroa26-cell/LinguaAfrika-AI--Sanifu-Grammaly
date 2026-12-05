@@ -938,6 +938,7 @@ elif "sauti" in chaguo_menyu:
             piga_ai=_piga_ai,
             piga_ai_kina=_piga_ai_kina if _UTHIBITISHO_WA_PRO else None,
             tafsiri_fn=_tafsiri_ya_video,
+            ni_premium=ni_premium,
         )
 
     with t_jifunze:
