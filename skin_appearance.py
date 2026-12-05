@@ -116,6 +116,14 @@ section.main,
     font-weight: 700 !important;
 }
 
+/* Ficha menyu ya kurasa (app / admin / dashboard) kwa wateja.
+   Admin inafikiwa kwa URL ya /admin; dashboard kupitia kitufe cha malipo. */
+[data-testid="stSidebarNav"],
+[data-testid="stSidebarNavItems"],
+[data-testid="stSidebarNavSeparator"] {
+    display: none !important;
+}
+
 /* ==========================================================================
    3. LEBU ZA WIDGET (Kutoka Lugha, Kwenda Lugha, Muktadha, n.k.)
    ========================================================================== */
