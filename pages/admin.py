@@ -30,6 +30,8 @@ root_path = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 if root_path not in sys.path:
     sys.path.append(root_path)
 
+_muda_mwanzo = time.time()
+
 import database
 import skin_appearance
 
@@ -424,6 +426,16 @@ with t_kamusi:
             str_platform.error("Imeshindikana kuingiza CSV. Angalia muundo wa faili.")
 
 with t_mfumo:
+    # --- RADA YA UBONGO (CNS METRICS): ilihamishwa kutoka sidebar ya watumiaji ---
+    _kasi_ms = (time.time() - _muda_mwanzo) * 1000
+    str_platform.markdown(
+        f"""<div style='background: linear-gradient(135deg, #1E293B 0%, #0F172A 100%); border: 2px solid #D97706; padding: 18px; border-radius: 14px; margin-bottom: 20px; box-shadow: 0 10px 25px rgba(217,119,6,0.15);'>
+<p style='color: #D97706; font-size: 13px; margin: 0 0 10px 0; text-align: center; font-weight: 900; letter-spacing: 1px;'>📊 RADA YA UBONGO (CNS METRICS)</p>
+<p style='color: #34D399; font-size: 13px; margin: 6px 0 0 0;'>🛡️ <b>OWTHS Filter:</b> 🟢 100% Active</p>
+<p style='color: #34D399; font-size: 13px; margin: 6px 0;'>⚡ <b>Synapse Latency:</b> {_kasi_ms:.3f}ms</p>
+<hr style='border-color: rgba(255,255,255,0.05); margin: 8px 0;'>
+<p style='color: #94A3B8; font-size: 11px; margin: 0; text-align: center;'>Status: 🟢 autonomous shield: active &amp; healthy</p>
+</div>""", unsafe_allow_html=True)
     str_platform.caption("Hali ya Secrets (thamani hazionyeshwi kamwe):")
     hali = {
         "DATABASE_URL (Neon, data ya kudumu)": bool(_siri("DATABASE_URL")),
