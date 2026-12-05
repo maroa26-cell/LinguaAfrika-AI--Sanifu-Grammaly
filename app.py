@@ -16,6 +16,7 @@ except Exception:
     components = None
 from openai import OpenAI
 import database
+import auth_2fa
 import mhariri
 import mhariri_pro_ui
 import muhtasari
@@ -362,19 +363,60 @@ if "freemium_words_used" not in str_platform.session_state:
     str_platform.session_state["freemium_words_used"] = 0
 
 maneno_yaliyotumika = str_platform.session_state["freemium_words_used"]
-maneno_yaliyobaki = max(0, 600 - maneno_yaliyotumika)
+
+# --- Premium: mteja aliyelipa (na ameingia) hana kikomo cha maneno ---
+PREMIUM_KIKOMO_MANENO = 10 ** 9   # kwa vitendo, hakuna kikomo
+_PREMIUM_CACHE_SEKUNDE = 60       # hifadhidata inaulizwa mara moja kwa dakika, si kila bonyezo
+
+
+def _premium_hadi():
+    """Tarehe Premium inaisha kwa mtumiaji aliyeingia kwenye app hii, au None."""
+    u = str_platform.session_state.get("premium_user")
+    if not u:
+        return None
+    c = str_platform.session_state.get("_premium_cache")
+    if c and c[0] == u and time.time() - c[1] < _PREMIUM_CACHE_SEKUNDE:
+        return c[2]
+    try:
+        mwisho = database.premium_hadi_lini(u)
+    except Exception as exc:
+        print(f"premium_hadi_lini failed: {type(exc).__name__}: {exc}")
+        return None   # hitilafu ya hifadhidata: tendea kama mtumiaji wa bure (salama)
+    str_platform.session_state["_premium_cache"] = (u, time.time(), mwisho)
+    return mwisho
+
+
+_premium_mwisho = _premium_hadi()
+ni_premium = _premium_mwisho is not None
+
+
+def _salio_la_maneno():
+    if ni_premium:
+        return PREMIUM_KIKOMO_MANENO
+    return max(0, 600 - str_platform.session_state["freemium_words_used"])
+
+
+maneno_yaliyobaki = _salio_la_maneno()
 rada_nafasi = str_platform.sidebar.empty()
 
 
 def onyesha_salio():
-    baki = max(0, 600 - str_platform.session_state["freemium_words_used"])
-    salio_lebo = html.escape(tr("free_balance"))
-    salio_maneno = html.escape(tr("words_unit"))
-    kodi = f"""
-    <div style='background: linear-gradient(135deg, #1E293B 0%, #0F172A 100%); border: 2px solid #D97706; padding: 14px 18px; border-radius: 14px; margin-bottom: 20px; box-shadow: 0 10px 25px rgba(217,119,6,0.15);'>
-        <p style='color: #F59E0B; font-size: 14px; margin: 0; text-align: center;'>\U0001F381 <b>{salio_lebo}:</b> {baki}/600 {salio_maneno}</p>
-    </div>
-    """
+    if ni_premium:
+        kodi = f"""
+        <div style='background: linear-gradient(135deg, #1E293B 0%, #0F172A 100%); border: 2px solid #D97706; padding: 14px 18px; border-radius: 14px; margin-bottom: 20px; box-shadow: 0 10px 25px rgba(217,119,6,0.15);'>
+            <p style='color: #F59E0B; font-size: 14px; margin: 0; text-align: center;'>\U0001F48E <b>Premium</b> \u2014 maneno bila kikomo</p>
+            <p style='color: #94A3B8; font-size: 11px; margin: 4px 0 0 0; text-align: center;'>hadi {_premium_mwisho.strftime('%d/%m/%Y')}</p>
+        </div>
+        """
+    else:
+        baki = _salio_la_maneno()
+        salio_lebo = html.escape(tr("free_balance"))
+        salio_maneno = html.escape(tr("words_unit"))
+        kodi = f"""
+        <div style='background: linear-gradient(135deg, #1E293B 0%, #0F172A 100%); border: 2px solid #D97706; padding: 14px 18px; border-radius: 14px; margin-bottom: 20px; box-shadow: 0 10px 25px rgba(217,119,6,0.15);'>
+            <p style='color: #F59E0B; font-size: 14px; margin: 0; text-align: center;'>\U0001F381 <b>{salio_lebo}:</b> {baki}/600 {salio_maneno}</p>
+        </div>
+        """
     rada_nafasi.markdown("".join(l.strip() for l in kodi.splitlines()), unsafe_allow_html=True)
 
 
@@ -413,6 +455,44 @@ str_platform.sidebar.markdown(
     unsafe_allow_html=True)
 
 
+def _ingia_premium(jina, siri):
+    """Hurejesha ujumbe wa kosa (str), au None kama umeingia vizuri."""
+    u = (jina or "").strip()
+    p = (siri or "").strip()
+    if not u or not p:
+        return "Weka username na password."
+    if auth_2fa.login_imefungwa(u):
+        return "Majaribio mengi yameshindikana. Subiri dakika 15 kisha jaribu tena."
+    if not database.thibitisha_utambulisho_wa_siri(u, p, "premium user"):
+        auth_2fa.rekodi_kosa(u)
+        return "Username au password si sahihi."
+    if database.premium_hadi_lini(u) is None:
+        return "Akaunti hii haina Premium hai. Tumia kitufe cha malipo hapo juu."
+    str_platform.session_state["premium_user"] = u.lower()
+    str_platform.session_state.pop("_premium_cache", None)
+    return None
+
+
+if ni_premium:
+    str_platform.sidebar.caption(f"\U0001F48E {str_platform.session_state['premium_user']}")
+    if str_platform.sidebar.button("Toka (Log out)", key="premium_toka"):
+        str_platform.session_state.pop("premium_user", None)
+        str_platform.session_state.pop("_premium_cache", None)
+        str_platform.rerun()
+else:
+    with str_platform.sidebar.expander("\U0001F48E Tayari una Premium? Ingia"):
+        with str_platform.form("premium_login_form", clear_on_submit=False):
+            _pu = str_platform.text_input("Username", key="premium_login_u")
+            _pp = str_platform.text_input("Password", type="password", key="premium_login_p")
+            _tuma = str_platform.form_submit_button("Ingia")
+        if _tuma:
+            _kosa = _ingia_premium(_pu, _pp)
+            if _kosa:
+                str_platform.error(_kosa)
+            else:
+                str_platform.rerun()
+
+
 def _futa_pc():
     for k in [k for k in list(str_platform.session_state.keys()) if str(k).startswith("pc_")]:
         del str_platform.session_state[k]
@@ -421,7 +501,7 @@ def _futa_pc():
 def _tafsiri_ya_video(maandishi, kutoka, kwenda):
     """Tafsiri ya matini ya video ya YouTube kutoka kwenye sehemu ya Muhtasari. Inakata salio la maneno."""
     maneno = hesabu_maneno(maandishi)
-    baki = max(0, 600 - str_platform.session_state["freemium_words_used"])
+    baki = _salio_la_maneno()
     if maneno > baki:
         raise ValueError(tr("video_balance_error", maneno=maneno, baki=baki))
     vipande = muhtasari.gawa_kwa_maneno(maandishi, 400)
@@ -433,7 +513,7 @@ def _tafsiri_ya_video(maandishi, kutoka, kwenda):
 
 def _fanya_tafsiri(maandishi_t, lugha_chanzo, lugha_lengwa, muktadha_chaguo):
     maneno = hesabu_maneno(maandishi_t)
-    baki = max(0, 600 - str_platform.session_state["freemium_words_used"])
+    baki = _salio_la_maneno()
     if maneno > baki:
         str_platform.warning(tr("words_exceed", maneno=maneno, baki=baki))
         return
