@@ -411,11 +411,6 @@ str_platform.sidebar.markdown(
     f"<p style='text-align: center; color: #64748B; font-size: 11px; margin-top: 6px;'>"
     f"{tr('pay_note')}</p>",
     unsafe_allow_html=True)
-str_platform.sidebar.write("---")
-str_platform.sidebar.link_button(
-    label=tr("admin_btn"),
-    url=f"{APP_URL}/admin", type="secondary",
-    use_container_width=True, key="admin_dashboard_btn_v4")
 
 
 def _futa_pc():
