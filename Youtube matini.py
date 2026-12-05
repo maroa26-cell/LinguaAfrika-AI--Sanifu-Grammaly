@@ -9,8 +9,13 @@ Tahadhari muhimu: YouTube huzuia anwani za IP za seva za kampuni za cloud (kama 
 kwa hiyo kuchukua matini kunaweza kushindwa na kosa la RequestBlocked/IpBlocked. Suluhisho:
   1. Mtumiaji abandike matini mwenyewe (YouTube > "Show transcript" > nakili), au
   2. Weka proxy kwenye Streamlit Secrets: YOUTUBE_PROXY_URL = "http://mtumiaji:nenosiri@mwenyeji:bandari"
+     (muhtasari.py inaisoma na kuipitisha kama proxy_url).
 
 Moduli hii haitegemei Streamlit, kwa hiyo inajaribika peke yake.
+
+v1.1: njia ya toleo jipya la maktaba (instance .list) inajaribiwa KWANZA; njia ya zamani
+(list_transcripts) ni akiba tu. Hii inahakikisha proxy inatumika hata kama toleo jipya bado lina
+list_transcripts kama njia iliyopitwa na wakati.
 """
 
 import html
@@ -79,6 +84,9 @@ def _kosa(ujumbe, aina):
             "kosa": ujumbe, "aina_ya_kosa": aina}
 
 
+_BANDIKA_MWENYEWE = ("Bandika matini mwenyewe: kwenye YouTube bonyeza \u00abShow transcript\u00bb, nakili maandishi, "
+                     "kisha yabandike kwenye kisanduku hapa chini.")
+
 _UJUMBE_WA_MAKOSA = {
     "TranscriptsDisabled": ("Video hii imezima manukuu (subtitles), kwa hiyo hakuna matini ya kuchukua.", "hakuna_manukuu"),
     "NoTranscriptFound": ("Hakuna manukuu yanayopatikana kwa video hii.", "hakuna_manukuu"),
@@ -87,11 +95,11 @@ _UJUMBE_WA_MAKOSA = {
     "AgeRestricted": ("Video ina kikomo cha umri, kwa hiyo matini hayawezi kuchukuliwa.", "video"),
     "InvalidVideoId": ("Msimbo wa video si sahihi. Weka kiungo kamili cha video.", "kiungo"),
     "RequestBlocked": ("YouTube imezuia seva ya programu hii kuchukua matini (kawaida kwa seva za cloud). "
-                       "Bandika matini mwenyewe: kwenye YouTube bonyeza «Show transcript», nakili maandishi, "
-                       "kisha yabandike kwenye kisanduku hapa chini.", "imezuiwa"),
+                       + _BANDIKA_MWENYEWE, "imezuiwa"),
     "IpBlocked": ("YouTube imezuia seva ya programu hii kuchukua matini (kawaida kwa seva za cloud). "
-                  "Bandika matini mwenyewe: kwenye YouTube bonyeza «Show transcript», nakili maandishi, "
-                  "kisha yabandike kwenye kisanduku hapa chini.", "imezuiwa"),
+                  + _BANDIKA_MWENYEWE, "imezuiwa"),
+    "PoTokenRequired": ("YouTube inahitaji uthibitisho wa ziada kwa video hii, kwa hiyo siwezi kuchukua matini "
+                        "moja kwa moja. " + _BANDIKA_MWENYEWE, "imezuiwa"),
 }
 
 
@@ -101,10 +109,16 @@ def _proxy(proxy_url):
 
 
 def _orodha_ya_manukuu(YT, video_id, proxy_url):
-    if hasattr(YT, "list_transcripts"):       # toleo la zamani (0.x): njia tuli
-        return YT.list_transcripts(video_id)
-    api = YT(proxy_config=_proxy(proxy_url)) if proxy_url else YT()
-    return api.list(video_id)                 # toleo jipya (1.x)
+    # Toleo jipya (1.x): njia ya mfano (instance). Inajaribiwa KWANZA ili proxy itumike.
+    try:
+        api = YT(proxy_config=_proxy(proxy_url)) if proxy_url else YT()
+        return api.list(video_id)
+    except (TypeError, AttributeError, ImportError):
+        pass
+    # Toleo la zamani (0.x): njia tuli.
+    if proxy_url:
+        return YT.list_transcripts(video_id, proxies={"http": proxy_url, "https": proxy_url})
+    return YT.list_transcripts(video_id)
 
 
 def _chagua(orodha, lugha):
@@ -138,7 +152,7 @@ def pata_matini(kiungo, lugha=LUGHA_ZINAZOPENDELEWA, proxy_url=None):
         from youtube_transcript_api import YouTubeTranscriptApi
     except Exception:
         return _kosa("Maktaba ya youtube-transcript-api haijasakinishwa. "
-                     "Ongeza «youtube-transcript-api» kwenye requirements.txt, au bandika matini mwenyewe.",
+                     "Ongeza \u00abyoutube-transcript-api\u00bb kwenye requirements.txt, au bandika matini mwenyewe.",
                      "maktaba")
     try:
         orodha = _orodha_ya_manukuu(YouTubeTranscriptApi, vid, proxy_url)
