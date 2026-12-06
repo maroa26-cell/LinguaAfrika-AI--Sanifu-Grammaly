@@ -1,4 +1,3 @@
-
 """
 youtube_matini.py - Kuchukua matini (manukuu/subtitles) ya video ya YouTube kwa kiungo au msimbo wa video.
 
@@ -140,42 +139,4 @@ def _maandishi_ya_kipande(s):
 
 def pata_matini(kiungo, lugha=LUGHA_ZINAZOPENDELEWA, proxy_url=None):
     """
-    Hurudisha dict: {ok, video_id, matini, lugha_msimbo, lugha_jina, ni_ya_kiotomatiki,
-                     lugha_zilizopo, maneno, kosa, aina_ya_kosa}
-    aina_ya_kosa: kiungo | maktaba | hakuna_manukuu | video | imezuiwa | mengineyo
-    """
-    vid = toa_video_id(kiungo)
-    if not vid:
-        return _kosa("Kiungo au msimbo wa video si sahihi. Mfano: https://www.youtube.com/watch?v=XXXXXXXXXXX",
-                     "kiungo")
-    try:
-        from youtube_transcript_api import YouTubeTranscriptApi
-    except Exception:
-        return _kosa("Maktaba ya youtube-transcript-api haijasakinishwa. "
-                     "Ongeza \u00abyoutube-transcript-api\u00bb kwenye requirements.txt, au bandika matini mwenyewe.",
-                     "maktaba")
-    try:
-        orodha = _orodha_ya_manukuu(YouTubeTranscriptApi, vid, proxy_url)
-        zilizopo = [f"{getattr(t, 'language_code', '?')} ({getattr(t, 'language', '')})" for t in orodha]
-        manukuu = _chagua(orodha, lugha)
-        vipande = [_maandishi_ya_kipande(s) for s in manukuu.fetch()]
-        matini = safisha_matini(vipande)
-        if not matini:
-            return _kosa("Manukuu yamepatikana lakini hayana maandishi.", "hakuna_manukuu")
-        msimbo = getattr(manukuu, "language_code", "") or ""
-        return {"ok": True, "video_id": vid, "matini": matini,
-                "lugha_msimbo": msimbo, "lugha_jina": jina_la_lugha(msimbo),
-                "ni_ya_kiotomatiki": bool(getattr(manukuu, "is_generated", False)),
-                "lugha_zilizopo": zilizopo, "maneno": len(matini.split()),
-                "kosa": None, "aina_ya_kosa": None}
-    except Exception as e:
-        jina = type(e).__name__
-        if jina in _UJUMBE_WA_MAKOSA:
-            ujumbe, aina = _UJUMBE_WA_MAKOSA[jina]
-        elif isinstance(e, LookupError):
-            ujumbe, aina = _UJUMBE_WA_MAKOSA["NoTranscriptFound"]
-        else:
-            print(f"[youtube_matini] {jina}: {str(e)[:160]}")
-            ujumbe, aina = (f"Imeshindikana kuchukua matini ({jina}). Jaribu tena au bandika matini mwenyewe.",
-                            "mengineyo")
-        return _kosa(ujumbe, aina)
+    Hurudisha
