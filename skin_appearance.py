@@ -1,4 +1,17 @@
-"""skin_appearance.py — toleo lililorekebishwa (v3.1).
+"""skin_appearance.py — toleo lililorekebishwa (v3.2).
+
+Mabadiliko ya v3.2 (matangazo):
+   Vipande vya matangazo (juu/chini) sasa vinafanya kazi kweli. Awali vilikuwa vishikilia-nafasi tupu
+   (st.markdown haiwezi kuendesha script za mitandao ya matangazo), na maandishi ya mfano yangeonekana
+   kwa wateja ikiwa flag imewashwa. Sasa:
+     1. Matangazo ya kuuzwa moja kwa moja (picha + kiungo, bila script) kutoka Secret `MATANGAZO`.
+     2. Hiari: msimbo wa mtandao wa matangazo (AdSense/Media.net/Ezoic) kutoka Secrets
+        `MATANGAZO_KODI_JUU` / `MATANGAZO_KODI_CHINI` (unaonyeshwa kwenye iframe; mtandao lazima uwe umekubali).
+     3. Wateja wa Premium hawaoni matangazo kamwe (ni_premium=True).
+     4. Kuwasha: Secret `MATANGAZO_YAMEWASHWA = "true"` au flag ONYESHA_VIPANDE_VYA_MATANGAZO hapa chini.
+   Kila tangazo lina lebo "Tangazo", kiungo chenye rel="sponsored", na nafasi ya kutosha kutoka kwenye vitufe.
+
+Mabadiliko ya v3.1 (2026-11-29):
 
 Mabadiliko ya v3.1 (2026-11-29):
    [data-testid="stHeader"] sasa ina rangi ya mandhari yenye uwazi kidogo (rgba) na blur nyepesi.
@@ -23,6 +36,11 @@ Mabadiliko makuu dhidi ya v2:
 4. Rangi za maandishi zimewekwa kwa uangalifu: hazigongi st.success,
    st.warning, st.info, st.error wala code blocks.
 """
+
+import html
+import json
+import random
+from datetime import date
 
 import streamlit as str_platform
 
@@ -250,6 +268,35 @@ div[data-testid="stDownloadButton"] > button:hover {
 }
 
 /* ==========================================================================
+   8. MATANGAZO (kila tangazo lina lebo na nafasi kutoka kwenye vitufe)
+   ========================================================================== */
+
+.tangazo {
+    margin: 32px auto !important;
+    max-width: 728px;
+    text-align: center;
+    clear: both;
+}
+.tangazo-lebo {
+    font-size: 11px;
+    letter-spacing: 1px;
+    text-transform: uppercase;
+    color: #94A3B8;
+    margin-bottom: 6px;
+}
+.tangazo a img {
+    max-width: 100%;
+    height: auto;
+    border-radius: 10px;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+}
+.tangazo-maelezo {
+    font-size: 11px;
+    color: #64748B;
+    margin-top: 4px;
+}
+
+/* ==========================================================================
    KUMBUKA: USIONGEZE hapa chini
    overflow:hidden | height:100vh | position:fixed  kwenye .stApp/body/main.
    Hizo ndizo zinazovunja scroll.
@@ -267,25 +314,113 @@ def inject_premium_glassmorphic_skin():
     str_platform.markdown(_CSS, unsafe_allow_html=True)
 
 
-def render_top_revenue_banner():
-    """Sehemu ya juu ya matangazo. Haionyeshi chochote hadi flag = True."""
-    if not ONYESHA_VIPANDE_VYA_MATANGAZO:
-        return
-    str_platform.markdown("""
-    <div class='b2b-safe-ad-banner' style='border: 1px solid rgba(217, 119, 6, 0.2) !important;'>
-        <p style='color: #D97706; font-size: 11px; margin: 0 0 5px 0; font-weight: 900; letter-spacing: 1px;'>BRAND-SAFE REVENUE NODE (TOP MEDIA.NET B2B PLACEMENT)</p>
-        <div id="media_net_display_slot_top"></div>
-    </div>
-    """, unsafe_allow_html=True)
+# ----------------------------------------------------------------------------------------
+# Matangazo
+# ----------------------------------------------------------------------------------------
+def _secret(jina):
+    try:
+        return str(str_platform.secrets.get(jina) or "").strip()
+    except Exception:
+        return ""
 
 
-def render_bottom_revenue_banner():
-    """Sehemu ya chini ya matangazo. Haionyeshi chochote hadi flag = True."""
-    if not ONYESHA_VIPANDE_VYA_MATANGAZO:
+def _matangazo_yamewashwa():
+    return bool(ONYESHA_VIPANDE_VYA_MATANGAZO) or _secret("MATANGAZO_YAMEWASHWA").lower() in (
+        "1", "true", "yes", "ndiyo")
+
+
+def _soma_orodha_ya_matangazo():
+    """Orodha ya matangazo ya moja kwa moja kutoka Secret `MATANGAZO` (JSON au orodha ya TOML).
+    Kila kipengele: {"picha": "https://...", "kiungo": "https://...", "maelezo": "Jina la mdhamini",
+                     "mahali": "juu" | "chini" | "zote", "kuanzia": "2026-12-01", "mwisho": "2027-01-31"}"""
+    try:
+        ghafi = str_platform.secrets.get("MATANGAZO")
+    except Exception:
+        return []
+    if not ghafi:
+        return []
+    if isinstance(ghafi, str):
+        try:
+            ghafi = json.loads(ghafi)
+        except ValueError:
+            print("[matangazo] Secret MATANGAZO si JSON sahihi")
+            return []
+    try:
+        return [dict(x) for x in ghafi]
+    except Exception:
+        return []
+
+
+def _tangazo_linafaa(t, mahali, leo):
+    """https tu (kinga dhidi ya javascript:), mahali sahihi, na ndani ya tarehe za kuanzia/mwisho."""
+    picha, kiungo = str(t.get("picha") or ""), str(t.get("kiungo") or "")
+    if not (picha.startswith("https://") and kiungo.startswith("https://")):
+        return False
+    if str(t.get("mahali") or "zote").lower() not in (mahali, "zote"):
+        return False
+    for ufunguo, ni_mwisho in (("kuanzia", False), ("mwisho", True)):
+        tarehe = str(t.get(ufunguo) or "").strip()
+        if not tarehe:
+            continue
+        try:
+            d = date.fromisoformat(tarehe)
+        except ValueError:
+            return False          # tarehe mbovu: usionyeshe tangazo
+        if (ni_mwisho and d < leo) or (not ni_mwisho and d > leo):
+            return False
+    return True
+
+
+def _chagua_tangazo(orodha, mahali, leo, hali):
+    """Chagua tangazo moja linalofaa; linabaki lilelile ndani ya kipindi cha mteja (halibadiliki kila bonyezo)."""
+    wanaofaa = [t for t in orodha if _tangazo_linafaa(t, mahali, leo)]
+    if not wanaofaa:
+        return None
+    ufunguo = f"_tangazo_{mahali}"
+    if ufunguo not in hali:
+        hali[ufunguo] = random.randrange(len(wanaofaa))
+    return wanaofaa[hali[ufunguo] % len(wanaofaa)]
+
+
+def _html_ya_tangazo(t):
+    q = lambda v: html.escape(str(v), quote=True)
+    maelezo = str(t.get("maelezo") or "").strip()
+    picha = (f'<a href="{q(t["kiungo"])}" target="_blank" rel="sponsored noopener noreferrer">'
+             f'<img src="{q(t["picha"])}" alt="{q(maelezo or "Tangazo")}" loading="lazy"></a>')
+    jina = f'<div class="tangazo-maelezo">{q(maelezo)}</div>' if maelezo else ""
+    # mstari mmoja: nafasi mwanzoni mwa mstari zingefanya markdown kuiona kama code block
+    return f'<div class="tangazo"><div class="tangazo-lebo">Tangazo</div>{picha}{jina}</div>'
+
+
+def _onyesha_tangazo(mahali, ni_premium):
+    if ni_premium or not _matangazo_yamewashwa():
         return
-    str_platform.markdown("""
-    <div class='b2b-safe-ad-banner'>
-        BOTTOM REVENUE ANCHOR (EZOIC AI BRAND-SAFE PLACEMENT)
-        <div id="ezoic-pub-ad-placeholder-102"></div>
-    </div>
-    """, unsafe_allow_html=True)
+    t = _chagua_tangazo(_soma_orodha_ya_matangazo(), mahali, date.today(), str_platform.session_state)
+    if t:
+        str_platform.markdown(_html_ya_tangazo(t), unsafe_allow_html=True)
+        return
+    # Hakuna tangazo la moja kwa moja: tumia msimbo wa mtandao wa matangazo (kama umewekwa kwenye Secrets)
+    kodi = _secret("MATANGAZO_KODI_JUU" if mahali == "juu" else "MATANGAZO_KODI_CHINI")
+    if not kodi:
+        return
+    try:
+        import streamlit.components.v1 as components
+        try:
+            urefu = int(_secret("MATANGAZO_KIMO") or 120)
+        except ValueError:
+            urefu = 120
+        str_platform.markdown('<div class="tangazo"><div class="tangazo-lebo">Tangazo</div></div>',
+                              unsafe_allow_html=True)
+        components.html(kodi, height=urefu)
+    except Exception as e:
+        print(f"[matangazo] msimbo wa mtandao umeshindwa kuonyeshwa: {type(e).__name__}: {e}")
+
+
+def render_top_revenue_banner(ni_premium=False):
+    """Tangazo la juu. Halionyeshi chochote kama matangazo yamezimwa, hakuna tangazo, au mteja ni Premium."""
+    _onyesha_tangazo("juu", ni_premium)
+
+
+def render_bottom_revenue_banner(ni_premium=False):
+    """Tangazo la chini. Halionyeshi chochote kama matangazo yamezimwa, hakuna tangazo, au mteja ni Premium."""
+    _onyesha_tangazo("chini", ni_premium)
