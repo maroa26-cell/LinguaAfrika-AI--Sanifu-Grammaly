@@ -346,7 +346,6 @@ _UTHIBITISHO_WA_PRO = bool(getattr(ubongo, "gemini_pro_modeli", ""))
 ensure_ready(_piga_ai)
 
 weka_seo_schema()
-skin_appearance.render_top_revenue_banner()
 
 str_platform.markdown(
     "<h1 style='text-align: center; color: #D97706; font-size: 46px; margin-bottom: 0; "
@@ -388,6 +387,9 @@ def _premium_hadi():
 
 _premium_mwisho = _premium_hadi()
 ni_premium = _premium_mwisho is not None
+
+# Tangazo la juu (chini ya kichwa cha app). Premium haoni matangazo.
+skin_appearance.render_top_revenue_banner(ni_premium=ni_premium)
 
 
 def _salio_la_maneno():
@@ -978,4 +980,4 @@ elif "sauti" in chaguo_menyu:
 
 
 str_platform.write("---")
-skin_appearance.render_bottom_revenue_banner()
+skin_appearance.render_bottom_revenue_banner(ni_premium=ni_premium)
