@@ -1,4 +1,3 @@
-
 # requirements.txt — Streamlit Community Cloud
 #
 # Inatumikwa na: app.py, dashboard.py, admin.py, database.py, risiti.py,
@@ -12,16 +11,16 @@
 # ---------------------------------------------------------------------------
 # Mfumo wa Streamlit
 # ---------------------------------------------------------------------------
-streamlit>=1.40.0
+streamlit>=1.41.0   # st.audio_input + autoplay (voice_tutor.py)
 pandas>=2.2.0
 numpy>=1.26.0
 pyarrow<25
 
 # ---------------------------------------------------------------------------
-# AI — cerebral_cortex.py (OpenAI), mhariri (Gemini + Groq)
+# AI — cerebral_cortex.py (Gemini, Groq, OpenAI), mhariri, voice_tutor.py (Gemini)
 # ---------------------------------------------------------------------------
 openai>=1.40.0
-google-genai>=1.0.0
+google-genai>=1.0.0   # voice_tutor.py: sauti, mwalimu na tathmini ya matamshi
 groq>=0.11.0
 
 # ---------------------------------------------------------------------------
