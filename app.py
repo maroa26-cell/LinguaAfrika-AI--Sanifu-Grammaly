@@ -1,4 +1,3 @@
-
 import streamlit as str_platform
 import os
 import time
@@ -84,7 +83,7 @@ def weka_seo_schema():
         _imewekwa = False
         if hasattr(str_platform, "iframe"):
             try:
-                str_platform.iframe(kodi_html, height=0)
+                str_platform.iframe(kodi_html, height=1)  # height=0 haikubaliki (StreamlitInvalidHeightError)
                 _imewekwa = True
             except Exception as e:
                 print(f"[seo] st.iframe imeshindwa ({type(e).__name__}); najaribu components.html")
@@ -955,8 +954,13 @@ elif "sauti" in chaguo_menyu:
             if not ni_premium:
                 str_platform.session_state["freemium_words_used"] += hesabu_maneno(f"{user_text} {jibu}")
 
-        _MSIMBO_WA_MWALIMU = {"Kiswahili": "sw", "Kiingereza": "en", "Kifaransa": "fr",
-                              "Kiarabu": "ar", "Kireno": "pt", "Kichina": "zh"}
+        # Lugha 14 za mwalimu. Majina lazima yalingane hasa na funguo za LANGS ndani ya voice_tutor.py.
+        _MSIMBO_WA_MWALIMU = {
+            "Kiswahili": "sw", "Kiingereza": "en", "Kifaransa": "fr", "Kiarabu": "ar",
+            "Kireno": "pt", "Kichina": "zh", "Kihispania": "es", "Kijerumani": "de",
+            "Kizulu (isiZulu)": "zu", "Setswana (Botswana)": "tn", "Kinyarwanda": "rw",
+            "Kiganda (Luganda)": "lg", "Lingala": "ln", "Kichewa": "ny",
+        }
 
         def _tutor_transcribe(wav_bytes, lugha):
             # Injini ile ile ya imla ya app (Gemini -> Groq -> OpenAI, pamoja na marekebisho ya tahajia)
@@ -973,7 +977,7 @@ elif "sauti" in chaguo_menyu:
             transcribe_fn=_tutor_transcribe,
             voices=SAUTI_ZA_GEMINI,
             paces=list(KASI_ZA_SAUTI.keys()),
-            languages=["Kiswahili", "Kiingereza", "Kifaransa", "Kiarabu", "Kireno", "Kichina"],
+            languages=list(_MSIMBO_WA_MWALIMU.keys()),
         )
 
         # --- Chombo cha zamani: andika maandishi, sikiliza matamshi ---
