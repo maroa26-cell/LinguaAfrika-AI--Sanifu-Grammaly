@@ -1,3 +1,4 @@
+
 import streamlit as str_platform
 
 def onyesha_robot(client):
@@ -25,4 +26,4 @@ def onyesha_robot(client):
             
             jibu_robot = client.chat.completions.create(model="gpt-4o", messages=[{"role": "user", "content": robot_prompt}])
             str_platform.success("🔮 Ripoti Kuu ya Ukaguzi wa Roboti Imekamilika!")
-            str_platform.write(jibu_robot.choices.message.content)
+            str_platform.write(jibu_robot.choices[0].message.content)
