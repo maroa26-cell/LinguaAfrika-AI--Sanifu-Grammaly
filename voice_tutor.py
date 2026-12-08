@@ -18,8 +18,13 @@ Mambo mapya katika v2:
     - Vichwa vya kuunganisha na mfumo wa salio la maneno (allow_turn, usage_hook)
 
 Mahitaji:
-    pip install -U streamlit openai      (Streamlit 1.41 au zaidi)
-    OPENAI_API_KEY kwenye .streamlit/secrets.toml au kama environment variable
+    pip install -U streamlit google-genai      (Streamlit 1.41 au zaidi)
+    Ufunguo wa Gemini kwenye Streamlit Secrets: GEMINI_API_KEY (au GOOGLE_API_KEY),
+    au pitisha moja kwa moja: render_voice_tutor(api_key="...")
+    Hakuna OpenAI inayohitajika.
+
+Muunganisho na app kubwa: gemini_client, text_model, chat_fn(system, user)->JSON str,
+    transcribe_fn(wav_bytes, lugha)->str, speak_fn, voices, paces, languages
 
 Matumizi:
     from voice_tutor import render_voice_tutor
@@ -27,25 +32,52 @@ Matumizi:
 
 Kuunganisha na injini yako ya sauti, au salio la maneno:
     render_voice_tutor(
-        speak_fn=kazi_yako_ya_tts,    # (text, language_name, voice, pace) -> bytes ya mp3
+        speak_fn=kazi_yako_ya_tts,    # (text, language_name, voice, pace) -> bytes ya WAV au mp3
         allow_turn=lambda: salio() > 0,            # inarudisha True/False kabla ya kila zamu
         usage_hook=lambda user_text, reply: kata_maneno(user_text, reply),
     )
 """
 
+import io
 import json
 import os
+import re
 import time
+import wave
 
 import streamlit as st
-from openai import OpenAI
+from google import genai
+from google.genai import types
 
 # ---------------------------------------------------------------- Mipangilio
-CHAT_MODEL = "gpt-4o-mini"
-STT_MODEL = "gpt-4o-mini-transcribe"   # mbadala: "whisper-1"
-TTS_MODEL = "gpt-4o-mini-tts"
-SUMMARY_MODEL = "gpt-4o-mini"
-VOICES = ["coral", "alloy", "ash", "echo", "fable", "nova", "onyx", "sage", "shimmer"]
+def _setting(name, default):
+    """Soma mpangilio kutoka Streamlit Secrets, kisha environment variable, kisha default."""
+    try:
+        v = st.secrets.get(name)
+        if v:
+            return str(v)
+    except Exception:  # noqa: BLE001
+        pass
+    return os.getenv(name) or default
+
+
+# Majina ya modeli yanaweza kubadilishwa kwenye Secrets bila kugusa msimbo
+DEFAULT_TEXT_MODEL = "gemini-flash-latest"
+_TEXT_OVERRIDE = _setting("VT_TEXT_MODEL", "")     # ukiweka kwenye Secrets, inashinda kila kitu
+_STT_OVERRIDE = _setting("VT_STT_MODEL", "")
+TTS_MODEL = _setting("VT_TTS_MODEL", "gemini-3.1-flash-tts-preview")
+
+
+def _text_model():
+    """Modeli ya maandishi: Secret VT_TEXT_MODEL, kisha ile ya app mwenyeji (text_model=), kisha chaguo-msingi."""
+    return _TEXT_OVERRIDE or st.session_state.get("vt_text_model") or DEFAULT_TEXT_MODEL
+
+
+def _stt_model():
+    return _STT_OVERRIDE or _text_model()
+
+
+VOICES = ["Kore", "Puck", "Zephyr", "Charon", "Leda", "Aoede", "Fenrir", "Orus", "Callirrhoe", "Achird"]
 KEEP_AUDIO_LAST = 6      # sauti za majibu ya hivi karibuni tu ndizo zinabaki kwenye kumbukumbu
 HISTORY_WINDOW = 12      # ujumbe wa mwisho unaotumwa kwa AI
 
@@ -58,6 +90,7 @@ LANGS = {
     "Kichina": "Mandarin Chinese",
     "Kihispania": "Spanish",
     "Kijerumani": "German",
+    "Kireno": "Portuguese",
 }
 
 LEVELS = {
@@ -84,17 +117,29 @@ PACE = {
 
 
 # ---------------------------------------------------------------- Huduma za AI
+def _find_key(explicit=None):
+    if explicit:
+        return explicit
+    for name in ("GEMINI_API_KEY", "GOOGLE_API_KEY", "GEMINI_KEY"):
+        v = _setting(name, "")
+        if v:
+            return v
+    return ""
+
+
 @st.cache_resource
+def _client_for(key: str):
+    return genai.Client(api_key=key)
+
+
 def _client():
-    key = None
-    try:
-        key = st.secrets["OPENAI_API_KEY"]
-    except Exception:
-        key = os.getenv("OPENAI_API_KEY")
+    shared = st.session_state.get("vt_gemini_client")
+    if shared is not None:
+        return shared
+    key = _find_key(st.session_state.get("vt_api_key"))
     if not key:
-        st.error("OPENAI_API_KEY haipo. Iweke kwenye secrets.toml au environment variable.")
-        st.stop()
-    return OpenAI(api_key=key)
+        raise RuntimeError("Ufunguo wa Gemini haupo. Weka GEMINI_API_KEY kwenye Streamlit Secrets.")
+    return _client_for(key)
 
 
 def _retry(fn, tries=2, wait=0.8):
@@ -111,12 +156,18 @@ def _retry(fn, tries=2, wait=0.8):
 
 
 def _transcribe(audio_bytes: bytes, target_name: str) -> str:
-    """Sauti -> maandishi. Lugha hutambuliwa yenyewe ili uweze kuchanganya Kiswahili na lugha unayojifunza."""
+    """Sauti -> maandishi kwa Gemini. Lugha hutambuliwa yenyewe (Kiswahili na lugha unayojifunza vinaweza kuchanganywa)."""
+    prompt = (
+        f"Transcribe exactly what the speaker said, word for word. The speaker is practising {LANGS[target_name]} "
+        "and may mix in Swahili. Return only the transcript text, with no commentary, no quotes and no translation. "
+        "If there is no clear speech, return an empty string."
+    )
+
     def call():
-        return _client().audio.transcriptions.create(
-            model=STT_MODEL,
-            file=("speech.wav", audio_bytes),
-            prompt=f"A language-practice conversation in {LANGS[target_name]}, sometimes with Swahili.",
+        return _client().models.generate_content(
+            model=_stt_model(),
+            contents=[prompt, types.Part.from_bytes(data=audio_bytes, mime_type="audio/wav")],
+            config=types.GenerateContentConfig(temperature=0.0),
         )
     return (_retry(call).text or "").strip()
 
@@ -146,12 +197,17 @@ Never put {native} text inside "say" because it is read aloud by a {target} voic
 def _parse_turn(raw: str) -> dict:
     """Soma JSON ya mwalimu; kama imevunjika, tumia maandishi yote kama 'say'."""
     empty = {"say": "", "translation": "", "correction": "", "tip": "", "new_words": []}
+    raw = (raw or "").strip()
+    cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw, flags=re.IGNORECASE).strip()
     try:
-        data = json.loads(raw)
+        data = json.loads(cleaned)
+        if isinstance(data, list) and data and isinstance(data[0], dict):
+            data = data[0]
         if not isinstance(data, dict):
             raise ValueError("not an object")
     except Exception:  # noqa: BLE001
-        empty["say"] = (raw or "").strip()
+        # Si JSON: kama inaonekana kama JSON iliyokatika, usiisome kwa sauti
+        empty["say"] = "" if cleaned.startswith(("{", "[")) else raw
         return empty
     out = dict(empty)
     for k in ("say", "translation", "correction", "tip"):
@@ -162,40 +218,113 @@ def _parse_turn(raw: str) -> dict:
         if isinstance(w, dict) and w.get("word"):
             words.append({"word": str(w["word"]).strip(), "meaning": str(w.get("meaning", "")).strip()})
     out["new_words"] = words[:3]
-    if not out["say"]:
-        out["say"] = (raw or "").strip()
     return out
 
 
-def _tutor_turn(msgs, target_name, level_name, scenario_name, opening=False) -> dict:
-    messages = [{"role": "system", "content": _system_prompt(target_name, level_name, scenario_name)}]
-    messages += msgs[-HISTORY_WINDOW:]
-    if opening:
-        messages.append({"role": "user", "content": "(Start the lesson: greet me warmly and ask one simple first question.)"})
+def _to_contents(msgs, opening=False):
+    """Geuza ujumbe kuwa muundo wa Gemini (user/model); lazima ianze na 'user'."""
+    contents = []
+    for m in msgs[-HISTORY_WINDOW:]:
+        role = "user" if m["role"] == "user" else "model"
+        contents.append(types.Content(role=role, parts=[types.Part(text=m["content"])]))
+    if opening or not contents or contents[0].role != "user":
+        contents.insert(0, types.Content(role="user", parts=[types.Part(text="(Start the lesson: greet me warmly and ask one simple first question.)")]))
+    return contents
 
-    def call():
-        return _client().chat.completions.create(
-            model=CHAT_MODEL,
-            messages=messages,
-            temperature=0.7,
-            max_tokens=350,
-            response_format={"type": "json_object"},
-        )
-    resp = _retry(call)
-    return _parse_turn(resp.choices[0].message.content)
+
+def _flatten(msgs, opening=False) -> str:
+    """Mazungumzo kama ujumbe mmoja, kwa injini zinazopokea 'mfumo + mtumiaji' tu (mfano CerebralCortex.piga_json)."""
+    if opening or not msgs:
+        return "(Start the lesson: greet me warmly and ask one simple first question.)"
+    lines = [f"{'Learner' if m['role'] == 'user' else 'Tutor'}: {m['content']}" for m in msgs[-HISTORY_WINDOW:]]
+    return ("Conversation so far (oldest first):\n" + "\n".join(lines) +
+            "\n\nReply now to the learner's last message, following the JSON format.")
+
+
+def _tutor_turn(msgs, target_name, level_name, scenario_name, opening=False, chat_fn=None) -> dict:
+    system = _system_prompt(target_name, level_name, scenario_name)
+    if chat_fn is not None:
+        raw = chat_fn(system, _flatten(msgs, opening=opening))
+    else:
+        contents = _to_contents(msgs, opening=opening)
+
+        def call():
+            return _client().models.generate_content(
+                model=_text_model(),
+                contents=contents,
+                config=types.GenerateContentConfig(
+                    system_instruction=system,
+                    temperature=0.7,
+                    response_mime_type="application/json",
+                ),
+            )
+        raw = _retry(call).text or ""
+    turn = _parse_turn(raw)
+    if not turn["say"]:
+        raise ValueError("Mwalimu hakutoa jibu linalosomeka. Jaribu tena.")
+    return turn
+
+
+def _to_wav(data: bytes, mime: str = "") -> bytes:
+    """Gemini TTS hurudisha WAV kamili au PCM ghafi (16-bit, mono). Hapa tunahakikisha ni WAV inayochezeka."""
+    if data[:4] == b"RIFF":
+        return data
+    m = re.search(r"rate=(\d+)", mime or "")
+    rate = int(m.group(1)) if m else 24000
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(rate)
+        w.writeframes(data)
+    return buf.getvalue()
 
 
 def _default_speak(text: str, language_name: str, voice: str, pace: str) -> bytes:
-    """Maandishi -> sauti (mp3) kwa OpenAI. Badilisha na injini yako kupitia speak_fn."""
+    """Maandishi -> sauti (WAV) kwa Gemini TTS. Badilisha na injini yako kupitia speak_fn."""
+    accent = "Tanzanian Swahili" if LANGS[language_name] == "Swahili" else LANGS[language_name]
+    style = {"Polepole": "slowly and clearly", "Haraka": "briskly"}.get(pace, "in a natural, relaxed way")
+
     def call():
-        return _client().audio.speech.create(
+        return _client().models.generate_content(
             model=TTS_MODEL,
-            voice=voice,
-            input=text,
-            instructions=f"{PACE[pace]} Pronounce the text as a native {LANGS[language_name]} speaker would.",
-            response_format="mp3",
+            contents=f"Say {style} in {accent}: {text}",
+            config=types.GenerateContentConfig(
+                response_modalities=["AUDIO"],
+                speech_config=types.SpeechConfig(
+                    voice_config=types.VoiceConfig(
+                        prebuilt_voice_config=types.PrebuiltVoiceConfig(voice_name=voice)
+                    )
+                ),
+            ),
         )
-    return _retry(call).content
+    resp = _retry(call)
+    part = resp.candidates[0].content.parts[0]
+    return _to_wav(part.inline_data.data, getattr(part.inline_data, "mime_type", ""))
+
+
+def _rate_pronunciation(audio_bytes: bytes, user_text: str, target_name: str) -> dict:
+    """Gemini anasikiliza sauti halisi na kutoa alama ya matamshi (0-100) na ushauri mfupi."""
+    native = _native_of(target_name)
+    prompt = (
+        f"A learner of {LANGS[target_name]} (native language: {native}) recorded this sentence. "
+        f'Transcript: "{user_text}". Listen to the audio and rate the pronunciation clarity and naturalness. '
+        'Return ONLY JSON: {"score": <integer 0-100>, "note": "<one short sentence in '
+        f'{native} naming the one sound or word to practise, or praise if it was good>"}}'
+    )
+
+    def call():
+        return _client().models.generate_content(
+            model=_stt_model(),
+            contents=[prompt, types.Part.from_bytes(data=audio_bytes, mime_type="audio/wav")],
+            config=types.GenerateContentConfig(temperature=0.2, response_mime_type="application/json"),
+        )
+    try:
+        data = json.loads(_retry(call).text or "{}")
+        score = int(float(data.get("score")))
+        return {"score": max(0, min(100, score)), "note": str(data.get("note", "")).strip()}
+    except Exception:  # noqa: BLE001
+        return {}
 
 
 def _summarize(history, target_name, level_name) -> str:
@@ -211,21 +340,32 @@ def _summarize(history, target_name, level_name) -> str:
     )
 
     def call():
-        return _client().chat.completions.create(
-            model=SUMMARY_MODEL, messages=[{"role": "user", "content": prompt}], temperature=0.4, max_tokens=400
+        return _client().models.generate_content(
+            model=_text_model(),
+            contents=prompt,
+            config=types.GenerateContentConfig(temperature=0.4),
         )
-    return _retry(call).choices[0].message.content.strip()
+    return (_retry(call).text or "").strip()
 
 
 # ---------------------------------------------------------------- Vifaa vidogo
+def _audio_format(b: bytes) -> str:
+    if b[:4] == b"RIFF":
+        return "audio/wav"
+    if b[:3] == b"ID3" or b[:2] in (b"\xff\xfb", b"\xff\xf3", b"\xff\xf2"):
+        return "audio/mpeg"
+    return "audio/wav"
+
+
 def _play(audio_bytes: bytes, autoplay: bool = False):
+    fmt = _audio_format(audio_bytes)
     if autoplay:
         try:
-            st.audio(audio_bytes, format="audio/mpeg", autoplay=True)
+            st.audio(audio_bytes, format=fmt, autoplay=True)
             return
         except TypeError:  # Streamlit ya zamani haina autoplay
             pass
-    st.audio(audio_bytes, format="audio/mpeg")
+    st.audio(audio_bytes, format=fmt)
 
 
 def _transcript_text(history, vocab, summary) -> str:
@@ -240,6 +380,9 @@ def _transcript_text(history, vocab, summary) -> str:
             lines.append(f"   Sahihisho: {ex['correction']}")
         if ex.get("tip"):
             lines.append(f"   Somo: {ex['tip']}")
+        pr = m.get("pron") or {}
+        if pr.get("score") is not None:
+            lines.append(f"   Matamshi: {pr['score']}/100 {pr.get('note', '')}".rstrip())
     if vocab:
         lines += ["", "MANENO MAPYA"]
         lines += [f"- {w}: {mn}" for w, mn in vocab.items()]
@@ -255,9 +398,17 @@ def _trim_old_audio(history):
 
 
 # ---------------------------------------------------------------- Kiolesura
-def render_voice_tutor(speak_fn=None, allow_turn=None, usage_hook=None):
+def render_voice_tutor(speak_fn=None, allow_turn=None, usage_hook=None, api_key=None,
+                       gemini_client=None, voices=None, paces=None, languages=None,
+                       text_model=None, chat_fn=None, transcribe_fn=None):
     speak = speak_fn or _default_speak
     ss = st.session_state
+    if api_key:
+        ss["vt_api_key"] = api_key
+    if text_model:
+        ss["vt_text_model"] = text_model
+    if gemini_client is not None and hasattr(getattr(gemini_client, "models", None), "generate_content"):
+        ss["vt_gemini_client"] = gemini_client
     ss.setdefault("vt_history", [])    # mazungumzo yote
     ss.setdefault("vt_vocab", {})      # maneno mapya
     ss.setdefault("vt_stats", {"turns": 0, "fixes": 0})
@@ -266,21 +417,31 @@ def render_voice_tutor(speak_fn=None, allow_turn=None, usage_hook=None):
     ss.setdefault("vt_summary", "")
     ss.setdefault("vt_error", "")
 
+    lang_opts = [l for l in (languages or LANGS) if l in LANGS] or list(LANGS)
+    voice_opts = list(voices or VOICES)
+    pace_opts = list(paces or PACE)
+
     c1, c2, c3 = st.columns(3)
-    target_name = c1.selectbox("Lugha unayojifunza", list(LANGS), key="vt_lang")
+    target_name = c1.selectbox("Lugha unayojifunza", lang_opts, key="vt_lang")
     level_name = c2.selectbox("Kiwango", list(LEVELS), key="vt_level")
     scenario_name = c3.selectbox("Mandhari", list(SCENARIOS), key="vt_scenario")
     c4, c5, c6 = st.columns(3)
-    voice = c4.selectbox("Sauti", VOICES, key="vt_voice")
-    pace = c5.selectbox("Kasi", list(PACE), key="vt_pace")
+    voice = c4.selectbox("Sauti", voice_opts, key="vt_voice")
+    pace = c5.selectbox("Kasi", pace_opts, key="vt_pace")
     show_tr = c6.toggle("Onyesha tafsiri", value=True, key="vt_show_tr")
+    rate_pron = st.toggle("Tathmini matamshi yangu (alama 0-100, inatumia ombi la ziada la AI)",
+                          value=False, key="vt_pron")
 
     chat_box = st.container()
 
-    audio_in = st.audio_input(
-        "Bonyeza kipaza sauti, ongea, kisha bonyeza kusimamisha",
-        key=f"vt_mic_{ss.vt_mic_n}",
-    )
+    if hasattr(st, "audio_input"):
+        audio_in = st.audio_input(
+            "Bonyeza kipaza sauti, ongea, kisha bonyeza kusimamisha",
+            key=f"vt_mic_{ss.vt_mic_n}",
+        )
+    else:
+        audio_in = None
+        st.warning("Toleo la Streamlit ni la zamani, kipaza sauti hakipatikani. Unaweza kuandika.")
     with st.form("vt_text_form", clear_on_submit=True):
         typed = st.text_input("Au andika hapa kama huwezi kuongea")
         sent = st.form_submit_button("Tuma")
@@ -321,21 +482,26 @@ def render_voice_tutor(speak_fn=None, allow_turn=None, usage_hook=None):
             st.rerun()
         try:
             with st.status("Mwalimu anakusikiliza...", expanded=False) as status:
+                pron = {}
                 if heard:
-                    user_text = _transcribe(audio_in.getvalue(), target_name)
+                    wav = audio_in.getvalue()
+                    user_text = (transcribe_fn or _transcribe)(wav, target_name)
                     if not user_text:
                         raise ValueError("Sikusikia vizuri. Jaribu tena karibu na kipaza sauti.")
+                    if rate_pron:
+                        status.update(label="Mwalimu anasikiliza matamshi...")
+                        pron = _rate_pronunciation(wav, user_text, target_name)
                 msgs = [{"role": m["role"], "content": m["content"]} for m in ss.vt_history]
                 if user_text:
                     msgs.append({"role": "user", "content": user_text})
                 status.update(label="Mwalimu anafikiria...")
-                turn = _tutor_turn(msgs, target_name, level_name, scenario_name, opening=opening)
+                turn = _tutor_turn(msgs, target_name, level_name, scenario_name, opening=opening, chat_fn=chat_fn)
                 status.update(label="Mwalimu anaongea...")
                 audio = speak(turn["say"], target_name, voice, pace)
                 status.update(label="Tayari", state="complete")
 
             if user_text:
-                ss.vt_history.append({"role": "user", "content": user_text, "heard": heard})
+                ss.vt_history.append({"role": "user", "content": user_text, "heard": heard, "pron": pron})
             ss.vt_history.append({
                 "role": "assistant",
                 "content": turn["say"],
@@ -370,6 +536,9 @@ def render_voice_tutor(speak_fn=None, allow_turn=None, usage_hook=None):
                     st.write(m["content"])
                     if m.get("heard"):
                         st.caption("Nilichosikia kutoka kwenye sauti yako. Kama si ulichosema, rudia kwa matamshi wazi zaidi.")
+                    pr = m.get("pron") or {}
+                    if pr.get("score") is not None:
+                        st.caption(f"Matamshi: {pr['score']}/100. {pr.get('note', '')}")
             else:
                 with st.chat_message("assistant"):
                     st.write(m["content"])
