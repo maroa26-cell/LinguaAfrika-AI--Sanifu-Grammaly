@@ -1,5 +1,5 @@
 """
-Roboti wa Sauti wa Kufundisha Lugha (Voice Tutor) v2 - moduli ya Streamlit.
+Roboti wa Sauti wa Kufundisha Lugha (Voice Tutor) v3 - moduli ya Streamlit.
 
 Mzunguko wa mazungumzo:
     1. Unaongea kwenye kipaza sauti (au unaandika)
@@ -8,9 +8,17 @@ Mzunguko wa mazungumzo:
        anakupa tafsiri, maneno mapya na swali la kuendeleza mazungumzo
     4. Anachosema mwalimu (lugha moja tu, kwa matamshi mazuri) kinachezwa lenyewe
 
-Mambo mapya katika v2:
+Mambo mapya katika v3:
+    - Lugha 14: Kiswahili, Kiingereza, Kifaransa, Kiarabu, Kichina, Kihispania, Kijerumani, Kireno,
+      Kizulu, Setswana, Kinyarwanda, Kiganda, Lingala, Kichewa
+    - "Lugha ya maelezo": sahihisho, tafsiri, ushauri wa matamshi na muhtasari vinaandikwa kwa lugha
+      unayochagua (awali ilikuwa Kiswahili tu, au Kiingereza ukijifunza Kiswahili)
+    - Lugha zenye data chache (Kizulu, Setswana, Kinyarwanda, Kiganda, Lingala, Kichewa) zinaonyeshwa
+      kama "majaribio", na mwalimu anaagizwa kutumia maneno rahisi na yenye uhakika tu
+
+Mambo yaliyokuwepo katika v2:
     - Mandhari za mazungumzo: mgahawa, dukani, hospitali, uwanja wa ndege, mahojiano...
-    - Sahihisho na somo fupi la kosa lako, kwa Kiswahili, linaonekana (halisomwi kwa sauti)
+    - Sahihisho na somo fupi la kosa lako linaonekana (halisomwi kwa sauti)
     - Tafsiri ya kila jibu la mwalimu (unaweza kuzima)
     - "Nilichosikia": unaona kipaza sauti kimeelewa nini (kipimo cha matamshi yako)
     - Orodha ya maneno mapya, kusikiliza tena kila jibu
@@ -81,7 +89,8 @@ VOICES = ["Kore", "Puck", "Zephyr", "Charon", "Leda", "Aoede", "Fenrir", "Orus",
 KEEP_AUDIO_LAST = 6      # sauti za majibu ya hivi karibuni tu ndizo zinabaki kwenye kumbukumbu
 HISTORY_WINDOW = 12      # ujumbe wa mwisho unaotumwa kwa AI
 
-# Jina la lugha kwa Kiswahili -> jina la Kiingereza (kwa maelekezo ya AI)
+# Jina la lugha kwa Kiswahili -> jina la Kiingereza (kwa maelekezo ya AI).
+# Majina ya funguo lazima yalingane na yale yanayopitishwa kutoka app.py (languages=...).
 LANGS = {
     "Kiingereza": "English",
     "Kiswahili": "Swahili",
@@ -91,7 +100,21 @@ LANGS = {
     "Kihispania": "Spanish",
     "Kijerumani": "German",
     "Kireno": "Portuguese",
+    "Kizulu (isiZulu)": "isiZulu (Zulu)",
+    "Setswana (Botswana)": "Setswana (Tswana)",
+    "Kinyarwanda": "Kinyarwanda",
+    "Kiganda (Luganda)": "Luganda",
+    "Lingala": "Lingala",
+    "Kichewa": "Chichewa (Nyanja)",
 }
+
+# Lugha ambazo AI inaweza kuandikia maelezo vizuri (sahihisho, tafsiri, ushauri, muhtasari)
+LUGHA_ZA_MAELEZO = ["Kiswahili", "Kiingereza", "Kifaransa", "Kiarabu", "Kichina",
+                    "Kihispania", "Kijerumani", "Kireno"]
+
+# Lugha zenye data chache: AI inaweza kukosea zaidi, kwa hiyo tunaonya na kuagiza maneno rahisi
+LUGHA_ZA_MAJARIBIO = {"Kizulu (isiZulu)", "Setswana (Botswana)", "Kinyarwanda",
+                      "Kiganda (Luganda)", "Lingala", "Kichewa"}
 
 LEVELS = {
     "Mwanzo": "beginner (very simple words, very short sentences)",
@@ -155,11 +178,21 @@ def _retry(fn, tries=2, wait=0.8):
     raise last
 
 
-def _transcribe(audio_bytes: bytes, target_name: str) -> str:
-    """Sauti -> maandishi kwa Gemini. Lugha hutambuliwa yenyewe (Kiswahili na lugha unayojifunza vinaweza kuchanganywa)."""
+def _native_of(target_name: str, native_name: str = None) -> str:
+    """Lugha ya maelezo (sahihisho, tafsiri, ushauri, muhtasari), kwa jina la Kiingereza.
+    Mtumiaji anaichagua (native_name). Bila chaguo: Kiswahili, au Kiingereza kama lugha
+    inayojifunzwa ni Kiswahili."""
+    if native_name in LANGS and native_name != target_name:
+        return LANGS[native_name]
+    return "English" if LANGS[target_name] == "Swahili" else "Swahili"
+
+
+def _transcribe(audio_bytes: bytes, target_name: str, native_name: str = None) -> str:
+    """Sauti -> maandishi kwa Gemini. Lugha hutambuliwa yenyewe (lugha ya mtumiaji na lugha unayojifunza vinaweza kuchanganywa)."""
+    native = _native_of(target_name, native_name)
     prompt = (
         f"Transcribe exactly what the speaker said, word for word. The speaker is practising {LANGS[target_name]} "
-        "and may mix in Swahili. Return only the transcript text, with no commentary, no quotes and no translation. "
+        f"and may mix in {native}. Return only the transcript text, with no commentary, no quotes and no translation. "
         "If there is no clear speech, return an empty string."
     )
 
@@ -172,17 +205,17 @@ def _transcribe(audio_bytes: bytes, target_name: str) -> str:
     return (_retry(call).text or "").strip()
 
 
-def _native_of(target_name: str) -> str:
-    return "English" if LANGS[target_name] == "Swahili" else "Swahili"
-
-
-def _system_prompt(target_name: str, level_name: str, scenario_name: str) -> str:
+def _system_prompt(target_name: str, level_name: str, scenario_name: str, native_name: str = None) -> str:
     target = LANGS[target_name]
-    native = _native_of(target_name)
+    native = _native_of(target_name, native_name)
+    extra = ""
+    if target_name in LUGHA_ZA_MAJARIBIO:
+        extra = (f"\nNote: {target} is a lower-resource language. Use only simple, very common vocabulary and "
+                 "sentence patterns that you are fully certain are correct, and never invent words.")
     return f"""You are a warm, patient {target} conversation tutor. The learner's native language is {native}.
 Learner level: {LEVELS[level_name]}.
 Scenario: {SCENARIOS[scenario_name]}
-Stay in the scenario's role, but keep teaching.
+Stay in the scenario's role, but keep teaching.{extra}
 
 Return ONLY a JSON object with exactly these keys:
 "say": what you say aloud, in {target} only, 1 to 3 short natural spoken sentences, no emojis, no markdown, ending with one simple question.
@@ -241,8 +274,9 @@ def _flatten(msgs, opening=False) -> str:
             "\n\nReply now to the learner's last message, following the JSON format.")
 
 
-def _tutor_turn(msgs, target_name, level_name, scenario_name, opening=False, chat_fn=None) -> dict:
-    system = _system_prompt(target_name, level_name, scenario_name)
+def _tutor_turn(msgs, target_name, level_name, scenario_name, opening=False, chat_fn=None,
+                native_name=None) -> dict:
+    system = _system_prompt(target_name, level_name, scenario_name, native_name)
     if chat_fn is not None:
         raw = chat_fn(system, _flatten(msgs, opening=opening))
     else:
@@ -303,9 +337,9 @@ def _default_speak(text: str, language_name: str, voice: str, pace: str) -> byte
     return _to_wav(part.inline_data.data, getattr(part.inline_data, "mime_type", ""))
 
 
-def _rate_pronunciation(audio_bytes: bytes, user_text: str, target_name: str) -> dict:
+def _rate_pronunciation(audio_bytes: bytes, user_text: str, target_name: str, native_name: str = None) -> dict:
     """Gemini anasikiliza sauti halisi na kutoa alama ya matamshi (0-100) na ushauri mfupi."""
-    native = _native_of(target_name)
+    native = _native_of(target_name, native_name)
     prompt = (
         f"A learner of {LANGS[target_name]} (native language: {native}) recorded this sentence. "
         f'Transcript: "{user_text}". Listen to the audio and rate the pronunciation clarity and naturalness. '
@@ -327,8 +361,8 @@ def _rate_pronunciation(audio_bytes: bytes, user_text: str, target_name: str) ->
         return {}
 
 
-def _summarize(history, target_name, level_name) -> str:
-    native = _native_of(target_name)
+def _summarize(history, target_name, level_name, native_name=None) -> str:
+    native = _native_of(target_name, native_name)
     transcript = "\n".join(
         f"{'Learner' if m['role'] == 'user' else 'Tutor'}: {m['content']}" for m in history
     )
@@ -425,10 +459,20 @@ def render_voice_tutor(speak_fn=None, allow_turn=None, usage_hook=None, api_key=
     target_name = c1.selectbox("Lugha unayojifunza", lang_opts, key="vt_lang")
     level_name = c2.selectbox("Kiwango", list(LEVELS), key="vt_level")
     scenario_name = c3.selectbox("Mandhari", list(SCENARIOS), key="vt_scenario")
-    c4, c5, c6 = st.columns(3)
+    c4, c5, c6, c7 = st.columns(4)
     voice = c4.selectbox("Sauti", voice_opts, key="vt_voice")
     pace = c5.selectbox("Kasi", pace_opts, key="vt_pace")
-    show_tr = c6.toggle("Onyesha tafsiri", value=True, key="vt_show_tr")
+    # Lugha ya maelezo (sahihisho, tafsiri, ushauri, muhtasari). Key hubadilika kila lugha
+    # inayojifunzwa ikibadilika, ili chaguo-msingi lipangwe upya.
+    native_opts = [l for l in LUGHA_ZA_MAELEZO if l != target_name]
+    native_default = "Kiingereza" if target_name == "Kiswahili" else "Kiswahili"
+    native_idx = native_opts.index(native_default) if native_default in native_opts else 0
+    native_name = c6.selectbox("Lugha ya maelezo", native_opts, index=native_idx,
+                               key=f"vt_native_{target_name}")
+    show_tr = c7.toggle("Onyesha tafsiri", value=True, key="vt_show_tr")
+    if target_name in LUGHA_ZA_MAJARIBIO:
+        st.caption("Lugha hii iko kwenye majaribio: mwalimu wa AI anaweza kukosea zaidi kuliko kwenye "
+                   "lugha kubwa. Tumia sahihisho kwa tahadhari.")
     rate_pron = st.toggle("Tathmini matamshi yangu (alama 0-100, inatumia ombi la ziada la AI)",
                           value=False, key="vt_pron")
 
@@ -462,7 +506,7 @@ def render_voice_tutor(speak_fn=None, allow_turn=None, usage_hook=None, api_key=
     if finish:
         try:
             with st.spinner("Natayarisha muhtasari wa somo..."):
-                ss.vt_summary = _summarize(ss.vt_history, target_name, level_name)
+                ss.vt_summary = _summarize(ss.vt_history, target_name, level_name, native_name)
         except Exception as e:  # noqa: BLE001
             ss.vt_error = f"Imeshindwa kutengeneza muhtasari: {e}"
 
@@ -485,17 +529,21 @@ def render_voice_tutor(speak_fn=None, allow_turn=None, usage_hook=None, api_key=
                 pron = {}
                 if heard:
                     wav = audio_in.getvalue()
-                    user_text = (transcribe_fn or _transcribe)(wav, target_name)
+                    if transcribe_fn is not None:
+                        user_text = transcribe_fn(wav, target_name)
+                    else:
+                        user_text = _transcribe(wav, target_name, native_name)
                     if not user_text:
                         raise ValueError("Sikusikia vizuri. Jaribu tena karibu na kipaza sauti.")
                     if rate_pron:
                         status.update(label="Mwalimu anasikiliza matamshi...")
-                        pron = _rate_pronunciation(wav, user_text, target_name)
+                        pron = _rate_pronunciation(wav, user_text, target_name, native_name)
                 msgs = [{"role": m["role"], "content": m["content"]} for m in ss.vt_history]
                 if user_text:
                     msgs.append({"role": "user", "content": user_text})
                 status.update(label="Mwalimu anafikiria...")
-                turn = _tutor_turn(msgs, target_name, level_name, scenario_name, opening=opening, chat_fn=chat_fn)
+                turn = _tutor_turn(msgs, target_name, level_name, scenario_name, opening=opening,
+                                   chat_fn=chat_fn, native_name=native_name)
                 status.update(label="Mwalimu anaongea...")
                 audio = speak(turn["say"], target_name, voice, pace)
                 status.update(label="Tayari", state="complete")
