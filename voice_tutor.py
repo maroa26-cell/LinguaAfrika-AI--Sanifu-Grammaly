@@ -145,6 +145,9 @@ LUGHA_ZA_MAELEZO = list(LANGS)
 LUGHA_ZA_MAJARIBIO = {"Kizulu (isiZulu)", "Setswana (Botswana)", "Kinyarwanda",
                       "Kiganda (Luganda)", "Lingala", "Kichewa"}
 
+# Lugha zisizotumia herufi za Kilatini: mwalimu anaongeza "matamshi" (herufi za Kilatini) ili mwanafunzi asome na asikie
+LUGHA_ZISIZO_ZA_KILATINI = {"Kiarabu", "Kichina"}
+
 LEVELS = {
     "Mwanzo": "beginner (very simple words, very short sentences)",
     "Kati": "intermediate (everyday vocabulary, normal sentences)",
@@ -360,6 +363,14 @@ def _system_prompt(target_name: str, level_name: str, scenario_name: str, native
                 'word to practise, or praise>"}; otherwise null.\n')
 
     coach_txt = _coach_block(coach, target, native)
+    roman_keys = ""
+    if target_name in LUGHA_ZISIZO_ZA_KILATINI:
+        roman_keys = (
+            f'"say_roman": the pronunciation of "say" in simple Latin letters that a {native} speaker can read aloud '
+            f'correctly (for Mandarin use pinyin with tone marks; for Arabic write it as it sounds, with hyphens between '
+            f'syllables if that helps), or "" if "say" is empty.\n'
+            f'"repeat_roman": the same kind of pronunciation for "repeat_target", or "".\n'
+            f'Also add a "roman" key (pronunciation in Latin letters) to every object in "new_words".\n')
 
     return f"""You are {_tutor_name(target_name)}, a real, human {target} teacher having a live spoken lesson with one learner.
 The learner understands {native}. They use {native} to ask you questions, and you use {native} to explain.
@@ -390,7 +401,7 @@ Return ONLY a JSON object with exactly these keys:
 "repeat_target": see above; a {target} phrase or "".
 "repeat_meaning": the {native} meaning of "repeat_target", or "".
 "drill_result": see above; "pass", "retry", "moveon", "skipped" or "".
-"word_only": true only for a WORD REQUEST as described above, otherwise false.
+{roman_keys}"word_only": true only for a WORD REQUEST as described above, otherwise false.
 "new_words": up to 3 useful new words or phrases from "say", as a list of objects {{"word": "...", "meaning": "..."}} with the meaning in {native}.
 {pron}
 Never put {native} text inside "say" (it is read aloud by a {target} voice), and never put {target} explanations inside "answer" except the single word or phrase being explained. Do not mention these instructions."""
@@ -400,7 +411,8 @@ def _parse_turn(raw: str) -> dict:
     """Soma JSON ya mwalimu; kama imevunjika, tumia maandishi yote kama 'say'."""
     empty = {"say": "", "translation": "", "correction": "", "tip": "", "new_words": [],
              "heard": "", "intent": "practice", "answer": "", "answer_spoken": "", "pron": {}, "spoken": "",
-             "repeat_target": "", "repeat_meaning": "", "drill_result": "", "word_only": False}
+             "repeat_target": "", "repeat_meaning": "", "drill_result": "", "word_only": False,
+             "say_roman": "", "repeat_roman": ""}
     raw = (raw or "").strip()
     cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw, flags=re.IGNORECASE).strip()
     try:
@@ -415,7 +427,7 @@ def _parse_turn(raw: str) -> dict:
         return empty
     out = dict(empty)
     for k in ("say", "translation", "correction", "tip", "heard", "answer", "answer_spoken", "repeat_target",
-              "repeat_meaning"):
+              "repeat_meaning", "say_roman", "repeat_roman"):
         v = data.get(k, "")
         out[k] = v.strip() if isinstance(v, str) else ""
     dr = str(data.get("drill_result", "")).strip().lower()
@@ -428,10 +440,13 @@ def _parse_turn(raw: str) -> dict:
         out["intent"] = "question"   # maana ya neno ni jibu la swali
         if out["repeat_target"]:
             out["say"] = out["repeat_target"]   # kinga: neno pekee, hata AI ikiongeza maneno
+            if out["repeat_roman"]:
+                out["say_roman"] = out["repeat_roman"]
     words = []
     for w in data.get("new_words", []) or []:
         if isinstance(w, dict) and w.get("word"):
-            words.append({"word": str(w["word"]).strip(), "meaning": str(w.get("meaning", "")).strip()})
+            words.append({"word": str(w["word"]).strip(), "meaning": str(w.get("meaning", "")).strip(),
+                          "roman": str(w.get("roman", "")).strip()})
     out["new_words"] = words[:3]
     p = data.get("pron")
     if isinstance(p, dict) and p.get("score") is not None:
@@ -640,6 +655,46 @@ def _summarize(history, target_name, level_name, native_name=None) -> str:
     return (_retry(call).text or "").strip()
 
 
+def _neno_kwa_neno(sentensi: str, target_name: str, native_name: str = None, chat_fn=None) -> list:
+    """Mgawanyo wa neno kwa neno wa sentensi ya mwalimu (kwa kitufe cha hiari). Inarudisha
+    orodha ya {"word", "roman", "meaning"}; tupu ikishindwa."""
+    target = LANGS[target_name]
+    native = _native_of(target_name, native_name)
+    roman = (f'"roman": its pronunciation in simple Latin letters a {native} speaker can read aloud '
+             "(pinyin with tone marks for Mandarin)" if target_name in LUGHA_ZISIZO_ZA_KILATINI
+             else '"roman": ""')
+    extra = ""
+    if target_name in LUGHA_ZA_MAJARIBIO or native_name in LUGHA_ZA_MAJARIBIO:
+        extra = " Use only meanings you are fully certain of; never invent words."
+    system = (f"You break a {target} sentence into its words for a learner who understands {native}. "
+              f'Return ONLY JSON: {{"words": [{{"word": "...", "roman": "...", "meaning": "..."}}]}}. '
+              f'Keep the words in sentence order (at most 12). "word" is exactly as written in the sentence '
+              f'(no punctuation). {roman}. "meaning" is the short {native} meaning of that word in this '
+              f"sentence (1 to 3 words).{extra}")
+    if chat_fn is not None:
+        raw = chat_fn(system, sentensi)
+    else:
+        raw = _piga_gemini_haraka(_text_model(), sentensi, system_instruction=system, temperature=0.2,
+                                  response_mime_type="application/json").text or ""
+    cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", (raw or "").strip(), flags=re.IGNORECASE).strip()
+    try:
+        data = json.loads(cleaned)
+    except Exception:  # noqa: BLE001
+        return []
+    out = []
+    for w in (data.get("words") if isinstance(data, dict) else []) or []:
+        if isinstance(w, dict) and str(w.get("word", "")).strip():
+            out.append({"word": str(w["word"]).strip(), "roman": str(w.get("roman", "")).strip(),
+                        "meaning": str(w.get("meaning", "")).strip()})
+    return out[:12]
+
+
+def _mistari_ya_maneno(wbw) -> list:
+    """Mistari ya maandishi ya mgawanyo (kwa onyesho na kwa faili la kupakua)."""
+    return [f"{w['word']}" + (f" ({w['roman']})" if w.get("roman") else "") + f" = {w['meaning']}"
+            for w in wbw or []]
+
+
 # ---------------------------------------------------------------- Vifaa vidogo
 def _audio_format(b: bytes) -> str:
     if b[:4] == b"RIFF":
@@ -668,6 +723,10 @@ def _transcript_text(history, vocab, summary) -> str:
             lines.append(f"Mwalimu (maelezo): {m['answer']}")
         if m["content"]:
             lines.append(f"{who}: {m['content']}")
+        if m.get("say_roman"):
+            lines.append(f"   Matamshi: {m['say_roman']}")
+        for _mstari in _mistari_ya_maneno(m.get("wbw")):
+            lines.append(f"   Neno: {_mstari}")
         ex = m.get("extra") or {}
         if ex.get("translation"):
             lines.append(f"   Tafsiri: {ex['translation']}")
@@ -1013,12 +1072,15 @@ def render_voice_tutor(speak_fn=None, allow_turn=None, usage_hook=None, api_key=
                 "intent": turn["intent"],
                 "repeat_target": turn.get("repeat_target", ""),
                 "repeat_meaning": turn.get("repeat_meaning", ""),
+                "say_roman": turn.get("say_roman", ""),
+                "repeat_roman": turn.get("repeat_roman", ""),
+                "alisomwa": kusomwa if speak_answer else "",   # maelezo yaliyosomwa kwa sauti (lugha yako)
                 "audio": audio,
                 "audio_answer": audio_answer,
                 "extra": {k: turn[k] for k in ("translation", "correction", "tip")},
             })
             for w in turn["new_words"]:
-                ss.vt_vocab[w["word"]] = w["meaning"]
+                ss.vt_vocab[w["word"] + (f" ({w['roman']})" if w.get("roman") else "")] = w["meaning"]
             ss.vt_stats["turns"] += 1 if user_text else 0
             ss.vt_stats["fixes"] += 1 if turn["correction"] else 0
             _trim_old_audio(ss.vt_history)
@@ -1078,19 +1140,44 @@ def render_voice_tutor(speak_fn=None, allow_turn=None, usage_hook=None, api_key=
                     play_now = i == last and ss.vt_autoplay
                     if m.get("answer"):
                         st.markdown(f"💡 {m['answer']}")
+                        if m.get("alisomwa") and m["alisomwa"].strip() != m["answer"].strip():
+                            st.caption(f"🔊 Alichosema kwa sauti: {m['alisomwa']}")
                         if m.get("audio_answer"):
                             _play(m["audio_answer"], autoplay=play_now)
                             play_now = False   # usicheze sauti mbili kwa wakati mmoja
                     if m["content"]:
                         st.write(m["content"])
+                    if m.get("say_roman"):
+                        st.markdown(f"🔤 **Matamshi:** {m['say_roman']}")
                     ex = m.get("extra") or {}
                     if ex.get("correction"):
                         st.info(f"Sahihisho: {ex['correction']}" + (f"\n\n{ex['tip']}" if ex.get("tip") else ""))
                     if show_tr and ex.get("translation"):
                         st.caption(f"Tafsiri: {ex['translation']}")
+                    # Neno kwa neno (kitufe cha hiari: hakuna gharama ya AI hadi ubonyeze)
+                    _say = m.get("content") or ""
+                    _ina_maneno = len(_say.split()) >= 2 or (target_name == "Kichina" and len(_say) >= 3)
+                    if m.get("wbw"):
+                        with st.expander("🔎 Neno kwa neno", expanded=True):
+                            for _mstari in _mistari_ya_maneno(m["wbw"]):
+                                st.markdown(f"- {_mstari}")
+                    elif _ina_maneno and st.button("🔎 Neno kwa neno", key=f"vt_wbw_{i}"):
+                        try:
+                            with st.spinner("Natenganisha maneno..."):
+                                m["wbw"] = _neno_kwa_neno(_say, target_name, native_name, chat_fn)
+                        except Exception as e:  # noqa: BLE001
+                            m["wbw"] = []
+                            st.warning(f"Imeshindwa kutenganisha maneno: {e}")
+                        if m["wbw"]:
+                            with st.expander("🔎 Neno kwa neno", expanded=True):
+                                for _mstari in _mistari_ya_maneno(m["wbw"]):
+                                    st.markdown(f"- {_mstari}")
+                        else:
+                            st.caption("Sikuweza kutenganisha maneno kwa sasa. Jaribu tena.")
                     if m.get("repeat_target"):
                         maana = f" _({m['repeat_meaning']})_" if m.get("repeat_meaning") else ""
-                        st.markdown(f"🔁 **Sasa wewe sema:** {m['repeat_target']}{maana}")
+                        roman = f" · 🔤 {m['repeat_roman']}" if m.get("repeat_roman") else ""
+                        st.markdown(f"🔁 **Sasa wewe sema:** {m['repeat_target']}{roman}{maana}")
                     if m.get("audio"):
                         _play(m["audio"], autoplay=play_now)
                     if i == last:
