@@ -35,25 +35,17 @@ import streamlit as st
 import streamlit.components.v1 as components
 
 # --- Alama ya chanzo kwa watumiaji wa bure -------------------------------------------------
-# BADILISHA MSTARI HUU MMOJA kama weka_alama() ipo kwenye faili lenye jina tofauti.
-try:
-    from alama_chanzo import weka_alama as _weka_alama
-except Exception as _e:  # noqa: BLE001
-    _weka_alama = None
-    print(f"[ALAMA] weka_alama haijapakiwa: {type(_e).__name__}: {_e}")
-
-
+# app.py huweka st.session_state["alama_ya_chanzo"] kila ombi: maandishi ya alama kwa mtumiaji wa bure,
+# au None kwa Premium. (session_state ni ya kipindi kimoja, kwa hiyo watumiaji hawachanganyikani.)
 def _na_alama(matini, ni_premium=None):
     """Hurudisha matini na alama ya chanzo kwa mtumiaji wa bure. Premium: matini kama ilivyo."""
-    if ni_premium:
+    if ni_premium or not matini:
         return matini
-    if _weka_alama is None:
+    alama = st.session_state.get("alama_ya_chanzo")
+    if not alama:
         return matini
-    try:
-        return _weka_alama(matini)
-    except Exception as e:  # noqa: BLE001
-        print(f"[ALAMA] weka_alama imeshindwa: {type(e).__name__}: {e}")
-        return matini
+    return f"{str(matini).rstrip()}\n\n{alama}\n"
+
 
 LUGHA_ZA_MANUKUU = {
     "Tambua yenyewe": None,
