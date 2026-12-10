@@ -759,8 +759,8 @@ def render_voice_tutor(speak_fn=None, allow_turn=None, usage_hook=None, api_key=
         if ss.vt_error:
             st.warning(ss.vt_error)
             ss.vt_error = ""
-        maelekezo = (f"Ongea au uliza kwa **{native_name}**. Mwalimu atakufundisha **{target_name}** "
-                     f"na kukueleza kwa {native_name}.")
+        maelekezo = (f"Ongea au uliza kwa lugha yako (**{native_name}**). Mwalimu atakufundisha lugha "
+                     f"unayotarajia kujifunza (**{target_name}**) na kukueleza kwa {native_name}.")
         if not ss.vt_history:
             st.info(maelekezo + " Bonyeza 'Anza mazungumzo' ili akusalimie, au ongea moja kwa moja.")
         else:
