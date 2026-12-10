@@ -1137,7 +1137,10 @@ class CerebralCortex:
         return None
 
     def zindua_jifunze_lugha_audio(self, maandishi: str, lugha: str = "Kiswahili", lahaja: Optional[str] = None,
-                                   sauti: str = "Kore", kasi: str = "Polepole") -> Optional[bytes]:
+                                   sauti: str = "Kore", kasi: str = "Polepole",
+                                   mtindo: Optional[str] = None) -> Optional[bytes]:
+        """mtindo (v2.10, hiari): hisia ya sauti kwa Gemini TTS, mfano "warm, encouraging teacher".
+        None = kama awali (huduma nyingine haziathiriki). Azure na OpenAI hazitumii mtindo."""
         self.injini_ya_sauti = None
         maandishi = (maandishi or "").strip()
         if not maandishi:
@@ -1166,11 +1169,12 @@ class CerebralCortex:
                 f"CRITICAL: Do NOT use an English, American or British accent on {lugha} words: no English vowel "
                 "diphthongs, no English 'r', no English stress or intonation patterns. Use only the native sound system.\n"
                 f"Pace: speak {kasi_maelezo}.\n"
-                "Never read these notes aloud; speak only the transcript.\n\n"
+                + (f"Style: {mtindo}.\n" if mtindo else "")
+                + "Never read these notes aloud; speak only the transcript.\n\n"
                 "### TRANSCRIPT\n"
                 f"{maandishi}"
             )
-            fupi = (f"Say {kasi_maelezo}, as a native {lugha} speaker{lahaja_txt}, "
+            fupi = (f"Say {kasi_maelezo}{', ' + mtindo if mtindo else ''}, as a native {lugha} speaker{lahaja_txt}, "
                     f"with no English accent: {maandishi}")
             muda_wa_juu = len(maandishi) / 5 + 8  # sekunde; zaidi ya hapo ni dalili AI imesoma maelekezo kwa sauti
             for rasimu in (kamili, fupi):
