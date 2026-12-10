@@ -1,4 +1,3 @@
-
 """
 ukaguzi_wa_pili.py - Ukaguzi wa pili wa tafsiri na uhariri (muundo na sarufi).
 
@@ -24,6 +23,28 @@ import json
 import re
 
 import streamlit as st
+import streamlit.components.v1 as components
+
+# --- Alama ya chanzo kwa watumiaji wa bure -------------------------------------------------
+# BADILISHA MSTARI HUU MMOJA kama weka_alama() ipo kwenye faili lenye jina tofauti.
+try:
+    from alama_chanzo import weka_alama as _weka_alama
+except Exception as _e:  # noqa: BLE001
+    _weka_alama = None
+    print(f"[ALAMA] weka_alama haijapakiwa: {type(_e).__name__}: {_e}")
+
+
+def _na_alama(matini, ni_premium=None):
+    """Hurudisha matini na alama ya chanzo kwa mtumiaji wa bure. Premium: matini kama ilivyo."""
+    if ni_premium:
+        return matini
+    if _weka_alama is None:
+        return matini
+    try:
+        return _weka_alama(matini)
+    except Exception as e:  # noqa: BLE001
+        print(f"[ALAMA] weka_alama imeshindwa: {type(e).__name__}: {e}")
+        return matini
 
 try:
     import ukaguzi_wa_tafsiri as _uwt
@@ -343,12 +364,32 @@ def _rudi_asili(ufunguo):
     h["ujumbe"] = "Umerudi kwenye toleo la asili."
 
 
-def _onyesha_maandishi_ya_mwisho(maandishi):
+def kitufe_cha_kunakili_na_alama(matini, ufunguo, ni_premium=None):
+    """Kitufe cha kunakili kinachoongeza alama ya chanzo kwa mtumiaji wa bure.
+    Tumia hiki badala ya kitufe cha st.code (kile hakipitii weka_alama)."""
+    data = json.dumps(_na_alama(matini, ni_premium)).replace("</", "<\\/")
+    kitambulisho = re.sub(r"\W", "_", str(ufunguo))
+    components.html(f"""
+    <button id="b{kitambulisho}" style="background:#D97706;color:#fff;border:0;border-radius:8px;
+      padding:10px 18px;font-weight:700;cursor:pointer;font-size:15px;">\U0001F4CB Nakili maandishi yote</button>
+    <script>
+    const t={data};
+    const b=document.getElementById("b{kitambulisho}");
+    b.onclick=async()=>{{
+      try{{await navigator.clipboard.writeText(t);}}
+      catch(e){{const a=document.createElement("textarea");a.value=t;document.body.appendChild(a);
+               a.select();document.execCommand("copy");document.body.removeChild(a);}}
+      b.textContent="\u2705 Yamenakiliwa!";setTimeout(()=>b.textContent="\U0001F4CB Nakili maandishi yote",2500);
+    }};
+    </script>""", height=55)
+
+
+def _onyesha_maandishi_ya_mwisho(maandishi, ufunguo="ukaguzi"):
     st.caption("Toleo la mwisho (nakili hapa):")
-    try:
-        st.code(maandishi, language=None, wrap_lines=True)
-    except TypeError:   # Streamlit ya zamani haina wrap_lines
-        st.code(maandishi, language=None)
+    # st.text_area badala ya st.code: kitufe cha ndani cha st.code kingenakili bila alama ya chanzo.
+    st.text_area("Toleo la mwisho", maandishi, height=220, label_visibility="collapsed",
+                 key=f"uwp_mwisho_{ufunguo}_{_hashi(maandishi)[:12]}")
+    kitufe_cha_kunakili_na_alama(maandishi, f"uwp_{ufunguo}")
 
 
 def onyesha_ukaguzi_wa_pili(chanzo, matokeo, aina="tafsiri", lugha="Kiswahili",
@@ -433,7 +474,28 @@ def onyesha_ukaguzi_wa_pili(chanzo, matokeo, aina="tafsiri", lugha="Kiswahili",
         st.button("Kagua upya", key=f"uwp_btn_upya_{ufunguo}", on_click=_anza_ukaguzi, args=(ufunguo,))
 
     if h["kazi"] != h["asili"]:
-        _onyesha_maandishi_ya_mwisho(h["kazi"])
+        _onyesha_maandishi_ya_mwisho(h["kazi"], ufunguo)
         st.button("Rudi kwenye toleo la asili", key=f"uwp_btn_asili_{ufunguo}",
                   on_click=_rudi_asili, args=(ufunguo,))
     return h["kazi"]
+
+
+def sehemu_ya_kunakili(matini, k, lugha="Kiswahili", piga_ai=None, piga_ai_kina=None):
+    """Onyesha matini, ukaguzi wa pili, kisha kitufe cha kunakili (chenye alama ya chanzo kwa
+    mtumiaji wa bure) na kupakua. k(s) hutoa ufunguo wa kipekee, mf. k("nakili").
+    Hurudisha maandishi ya mwisho (huenda yamesahihishwa kwenye ukaguzi wa pili)."""
+    matini = str(matini or "")
+    if not matini.strip():
+        return matini
+    st.text_area("Matokeo", matini, height=220, label_visibility="collapsed",
+                 key=k("eneo_" + _hashi(matini)[:12]))
+    mwisho = onyesha_ukaguzi_wa_pili(
+        chanzo=matini, matokeo=matini, aina="uhariri", lugha=lugha,
+        piga_ai=piga_ai, piga_ai_kina=piga_ai_kina, ufunguo=k("ukaguzi"), auto_awali=False)
+    c1, c2 = st.columns(2)
+    with c1:
+        kitufe_cha_kunakili_na_alama(mwisho, k("nakili"))
+    with c2:
+        st.download_button("\u2B07\uFE0F Pakua (.txt)", _na_alama(mwisho),
+                           file_name="matokeo.txt", key=k("pakua"))
+    return mwisho
