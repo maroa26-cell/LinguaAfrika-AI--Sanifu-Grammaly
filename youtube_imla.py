@@ -34,6 +34,27 @@ import requests
 import streamlit as st
 import streamlit.components.v1 as components
 
+# --- Alama ya chanzo kwa watumiaji wa bure -------------------------------------------------
+# BADILISHA MSTARI HUU MMOJA kama weka_alama() ipo kwenye faili lenye jina tofauti.
+try:
+    from alama_chanzo import weka_alama as _weka_alama
+except Exception as _e:  # noqa: BLE001
+    _weka_alama = None
+    print(f"[ALAMA] weka_alama haijapakiwa: {type(_e).__name__}: {_e}")
+
+
+def _na_alama(matini, ni_premium=None):
+    """Hurudisha matini na alama ya chanzo kwa mtumiaji wa bure. Premium: matini kama ilivyo."""
+    if ni_premium:
+        return matini
+    if _weka_alama is None:
+        return matini
+    try:
+        return _weka_alama(matini)
+    except Exception as e:  # noqa: BLE001
+        print(f"[ALAMA] weka_alama imeshindwa: {type(e).__name__}: {e}")
+        return matini
+
 LUGHA_ZA_MANUKUU = {
     "Tambua yenyewe": None,
     "Kiswahili": ["sw"],
@@ -511,8 +532,8 @@ def hariri_kipande(kipande, msimbo_lugha, sanifu, piga_ai):
 # ----------------------------------------------------------------------------------------
 # 4. Kitufe cha kunakili
 # ----------------------------------------------------------------------------------------
-def kitufe_cha_kunakili(matini, ufunguo):
-    data = json.dumps(matini).replace("</", "<\\/")
+def kitufe_cha_kunakili(matini, ufunguo, ni_premium=False):
+    data = json.dumps(_na_alama(matini, ni_premium)).replace("</", "<\\/")
     components.html(f"""
     <button id="b{ufunguo}" style="background:#D97706;color:#fff;border:0;border-radius:8px;
       padding:10px 18px;font-weight:700;cursor:pointer;font-size:15px;">\U0001F4CB Nakili maandishi yote</button>
@@ -659,9 +680,9 @@ def onyesha_youtube_imla(piga_ai, piga_ai_kina=None, tafsiri_fn=None, ufunguo="y
                          key=k("eneo"), height=380)
     kb1, kb2 = st.columns([1, 1])
     with kb1:
-        kitufe_cha_kunakili(toleo, ufunguo)
+        kitufe_cha_kunakili(toleo, ufunguo, ni_premium)
     with kb2:
-        st.download_button("\u2B07\uFE0F Pakua (.txt)", toleo,
+        st.download_button("\u2B07\uFE0F Pakua (.txt)", _na_alama(toleo, ni_premium),
                            file_name=f"youtube_{m['vid']}.txt", key=k("pakua"))
     with st.expander("Angalia maandishi ya asili (kabla ya uhariri)"):
         st.text_area("Asili:", m["asili"], height=200, key=k("asili_eneo"), disabled=True)
@@ -701,7 +722,8 @@ def onyesha_youtube_imla(piga_ai, piga_ai_kina=None, tafsiri_fn=None, ufunguo="y
                      st.session_state[k("tafsiri")], height=300, key=k("t_eneo"))
         tb1, tb2 = st.columns(2)
         with tb1:
-            kitufe_cha_kunakili(st.session_state[k("tafsiri")], "t" + ufunguo)
+            kitufe_cha_kunakili(st.session_state[k("tafsiri")], "t" + ufunguo, ni_premium)
         with tb2:
-            st.download_button("\u2B07\uFE0F Pakua tafsiri (.txt)", st.session_state[k("tafsiri")],
+            st.download_button("\u2B07\uFE0F Pakua tafsiri (.txt)",
+                               _na_alama(st.session_state[k("tafsiri")], ni_premium),
                                file_name=f"youtube_{m['vid']}_tafsiri.txt", key=k("t_pakua"))
