@@ -948,7 +948,9 @@ elif "sauti" in chaguo_menyu:
         # --- Mwalimu wa Sauti (mazungumzo ya kuongea): inatumia injini za CerebralCortex na salio la maneno ---
         def _tutor_speak(text, lugha, sauti, kasi):
             lh = (orodha_ya_lahaja(lugha) or [None])[0]
-            return ubongo.zindua_jifunze_lugha_audio(text, lugha, lahaja=lh, sauti=sauti, kasi=kasi)
+            # v4.1: sauti ya mwalimu yenye hisia (Gemini TTS); huduma nyingine hazitumii mtindo
+            return ubongo.zindua_jifunze_lugha_audio(text, lugha, lahaja=lh, sauti=sauti, kasi=kasi,
+                                                     mtindo="a warm, patient, encouraging teacher, smiling while speaking")
 
         def _tutor_usage(user_text, jibu):
             if not ni_premium:
