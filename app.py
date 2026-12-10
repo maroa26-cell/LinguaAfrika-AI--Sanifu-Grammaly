@@ -1,3 +1,4 @@
+
 import streamlit as str_platform
 import os
 import time
@@ -388,6 +389,48 @@ def _premium_hadi():
 
 _premium_mwisho = _premium_hadi()
 ni_premium = _premium_mwisho is not None
+
+# === ALAMA YA CHANZO (watumiaji wa bure tu) ===
+# Maandishi yanayopakuliwa au kunakiliwa na mtumiaji wa bure yanaishia na jina la app na kiungo chake.
+# Wateja waliolipia (ni_premium) hawapati alama yoyote. Badilisha kiungo kwa Secret APP_URL.
+APP_URL = str(_secret("APP_URL") or
+              "https://linguaafrika-ai--sanifu-grammaly-m5xtj9pydnpe2qibp2jezc.streamlit.app").strip()
+ALAMA_YA_CHANZO = f"— Imetengenezwa na Lingual Africa Sanifu (AI) · {APP_URL}"
+
+
+def weka_alama(maandishi):
+    """Ongeza alama ya chanzo mwishoni kwa watumiaji wa bure; waliolipia wanapata maandishi kama yalivyo."""
+    if ni_premium or not maandishi:
+        return maandishi
+    return f"{str(maandishi).rstrip()}\n\n{ALAMA_YA_CHANZO}\n"
+
+
+def _alama_ya_kunakili():
+    """Mtumiaji wa bure akinakili maandishi (Ctrl+C / Copy) kutoka kwenye majibu ya app, alama inaongezwa.
+    Haigusi maandishi anayonakili kutoka kwenye visanduku vyake mwenyewe vya kuandika."""
+    import streamlit.components.v1 as components
+    components.html(f"""<script>
+(function() {{
+  var d;
+  try {{ d = window.parent.document; }} catch (e) {{ return; }}
+  d.__alamaSanifuHai = {"false" if ni_premium else "true"};
+  d.__alamaSanifu = {json.dumps(ALAMA_YA_CHANZO)};
+  if (d.__alamaSanifuImewekwa) return;
+  d.__alamaSanifuImewekwa = true;
+  d.addEventListener("copy", function(e) {{
+    if (!d.__alamaSanifuHai) return;
+    var t = e.target && e.target.closest ? e.target : (e.target && e.target.parentElement);
+    if (t && t.closest && t.closest("textarea, input, [contenteditable='true']")) return;
+    var sel = window.parent.getSelection ? window.parent.getSelection().toString() : "";
+    if (!sel || sel.trim().length < 20) return;
+    e.clipboardData.setData("text/plain", sel.replace(/\\s+$/, "") + "\\n\\n" + d.__alamaSanifu);
+    e.preventDefault();
+  }}, true);
+}})();
+</script>""", height=0)
+
+
+_alama_ya_kunakili()
 
 # Tangazo la juu (chini ya kichwa cha app). Premium haoni matangazo.
 skin_appearance.render_top_revenue_banner(ni_premium=ni_premium)
@@ -933,7 +976,7 @@ elif "sauti" in chaguo_menyu:
                     if makosa_za_imla:
                         str_platform.caption("\u26A0\uFE0F " + " | ".join(makosa_za_imla))
                     onyesha_jibu(res_sauti)
-                    str_platform.download_button(tr("download_notes"), res_sauti,
+                    str_platform.download_button(tr("download_notes"), weka_alama(res_sauti),
                                                 file_name="imla_notes.txt", key="pakua_imla_notes")
 
     with t_youtube:
@@ -980,6 +1023,7 @@ elif "sauti" in chaguo_menyu:
             voices=SAUTI_ZA_GEMINI,
             paces=list(KASI_ZA_SAUTI.keys()),
             languages=list(_MSIMBO_WA_MWALIMU.keys()),
+            alama=None if ni_premium else ALAMA_YA_CHANZO,   # hakuna alama kwa waliolipia
         )
 
         # --- Chombo cha zamani: andika maandishi, sikiliza matamshi ---
