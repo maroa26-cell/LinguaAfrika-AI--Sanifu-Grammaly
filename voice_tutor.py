@@ -268,7 +268,8 @@ Stay in the scenario's role, but keep teaching.{extra}
 Return ONLY a JSON object with exactly these keys:
 {heard}"spoken": the language the learner's last message is mostly in: "native" ({native}), "target" ({target}) or "mixed".
 "intent": "question" or "practice".
-"answer": if intent is "question", a clear answer in {native} only, 1 to 3 short spoken-style sentences, no markdown; otherwise "".
+"answer": if intent is "question", a clear answer written in natural, fluent, grammatical {native}, exactly as a native {native}-speaking teacher would write it (no word-for-word or awkward phrasing), 1 to 3 short sentences, no markdown. Put every {target} word or phrase inside double quotes, for example: Kusema "njoo tule" kwa Kiingereza, unasema "Come, let's eat." Otherwise "".
+"answer_spoken": the same answer rewritten to be read aloud by a {native} voice: {native} only, with NO {target} words at all. Explain the meaning and refer the learner to the example that follows instead of saying the {target} words. "" if intent is "practice".
 "say": what you say aloud, in {target} only, 1 to 3 short natural spoken sentences, no emojis, no markdown, ending with one simple question. If intent is "question", give one short {target} example related to your answer and invite the learner to try saying it.
 "translation": a {native} translation of "say".
 "correction": if intent is "practice" and the learner's {target} had a mistake, the corrected sentence in {target}; otherwise "".
@@ -281,7 +282,7 @@ Never put {native} text inside "say" (it is read aloud by a {target} voice), and
 def _parse_turn(raw: str) -> dict:
     """Soma JSON ya mwalimu; kama imevunjika, tumia maandishi yote kama 'say'."""
     empty = {"say": "", "translation": "", "correction": "", "tip": "", "new_words": [],
-             "heard": "", "intent": "practice", "answer": "", "pron": {}, "spoken": ""}
+             "heard": "", "intent": "practice", "answer": "", "answer_spoken": "", "pron": {}, "spoken": ""}
     raw = (raw or "").strip()
     cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw, flags=re.IGNORECASE).strip()
     try:
@@ -295,7 +296,7 @@ def _parse_turn(raw: str) -> dict:
         empty["say"] = "" if cleaned.startswith(("{", "[")) else raw
         return empty
     out = dict(empty)
-    for k in ("say", "translation", "correction", "tip", "heard", "answer"):
+    for k in ("say", "translation", "correction", "tip", "heard", "answer", "answer_spoken"):
         v = data.get(k, "")
         out[k] = v.strip() if isinstance(v, str) else ""
     sp = str(data.get("spoken", "")).strip().lower()
@@ -321,6 +322,40 @@ def _apply_intent(turn: dict, forced_intent=None):
         turn["intent"] = forced_intent
     if turn["intent"] == "practice":
         turn["answer"] = ""
+        turn["answer_spoken"] = ""
+
+
+def _sheria_za_kiswahili(maandishi: str) -> str:
+    """Sheria za Kiswahili Sanifu baada ya AI kutoka cerebral_cortex.py (nukuu zinalindwa).
+    Zinafanya kazi tu Secret SHERIA_BAADA_YA_AI = "1" ikiwa imewekwa; vinginevyo maandishi hayabadiliki."""
+    if not maandishi:
+        return maandishi
+    try:
+        from cerebral_cortex import _tumia_sheria_baada_ya_ai
+        return _tumia_sheria_baada_ya_ai(maandishi) or maandishi
+    except Exception:  # noqa: BLE001
+        return maandishi
+
+
+def _safisha_kiswahili(turn: dict, target_name: str, native_name: str):
+    """Pitisha sehemu za Kiswahili za jibu kwenye sheria za baada ya AI."""
+    if native_name == "Kiswahili":
+        for k in ("answer", "answer_spoken", "translation", "tip"):
+            turn[k] = _sheria_za_kiswahili(turn.get(k, ""))
+    if target_name == "Kiswahili":
+        for k in ("say", "correction"):
+            turn[k] = _sheria_za_kiswahili(turn.get(k, ""))
+
+
+def _maandishi_ya_kusomwa(turn: dict) -> str:
+    """Maelezo ya swali kwa sauti ya lugha yako, BILA maneno ya lugha unayojifunza
+    (yangetamkwa kwa lafudhi isiyo sahihi; yanasikika sahihi kwenye mfano unaofuata)."""
+    if turn.get("answer_spoken"):
+        return turn["answer_spoken"]
+    jibu = turn.get("answer", "")
+    # Bila toleo la kusomwa: kama maelezo yana maneno ya lugha lengwa (ndani ya nukuu), usiyasome;
+    # yanaonekana kwa maandishi, na mfano unaofuata unasomwa na sauti sahihi.
+    return "" if re.search(r'["“”«»]', jibu) else jibu
 
 
 def _model_text(m) -> str:
@@ -719,13 +754,15 @@ def render_voice_tutor(speak_fn=None, allow_turn=None, usage_hook=None, api_key=
                 user_text, turn, heard = _run_turn(
                     inp, msgs, target_name, level_name, scenario_name, native_name, rate_pron,
                     chat_fn, transcribe_fn, forced_intent=forced, status=status)
+                _safisha_kiswahili(turn, target_name, native_name)
                 status.update(label="Mwalimu anaongea...")
                 audio = speak(turn["say"], target_name, voice, pace) if turn["say"] else None
                 audio_answer = None
-                if turn["intent"] == "question" and turn["answer"] and speak_answer:
+                kusomwa = _maandishi_ya_kusomwa(turn) if turn["intent"] == "question" else ""
+                if kusomwa and speak_answer:
                     try:
                         kasi_ya_maelezo = "Kawaida" if "Kawaida" in pace_opts else pace
-                        audio_answer = speak(turn["answer"], native_name, voice, kasi_ya_maelezo)
+                        audio_answer = speak(kusomwa, native_name, voice, kasi_ya_maelezo)
                     except Exception:  # noqa: BLE001
                         audio_answer = None   # maelezo bado yanaonekana kwa maandishi
                 status.update(label="Tayari", state="complete")
