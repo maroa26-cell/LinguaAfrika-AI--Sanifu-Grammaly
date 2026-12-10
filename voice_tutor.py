@@ -1,4 +1,3 @@
-
 """
 Roboti wa Sauti wa Kufundisha Lugha (Voice Tutor) v4 - moduli ya Streamlit.
 
@@ -203,9 +202,55 @@ def _retry(fn, tries=2, wait=0.8):
             return fn()
         except Exception as e:  # noqa: BLE001
             last = e
+            if _ni_kosa_la_ombi(e):
+                break   # ombi limekataliwa (4xx): kurudia hakusaidii, ni kupoteza muda tu
             if i < tries - 1:
                 time.sleep(wait)
     raise last
+
+
+def _ni_kosa_la_ombi(e) -> bool:
+    maandishi = f"{type(e).__name__} {e}"
+    if "429" in maandishi or "RESOURCE_EXHAUSTED" in maandishi:
+        return False
+    return any(k in maandishi for k in ("400", "INVALID_ARGUMENT", "404", "NOT_FOUND", "403", "PERMISSION_DENIED"))
+
+
+_FIKRA_HAZIKUBALIKI = {"x": False}   # modeli ikikataa thinking_config, tunaacha kuituma
+
+
+def _config_ya_haraka(model: str, **kwargs):
+    """GenerateContentConfig yenye 'kufikiri' kidogo: majibu ya mwalimu ni mafupi, kwa hiyo
+    kufikiri kwa kina kunaongeza sekunde bila faida. Modeli isiyokubali, config ya kawaida."""
+    if not _FIKRA_HAZIKUBALIKI["x"]:
+        try:
+            m = (model or "").lower()
+            if "2.5-flash" in m:
+                fikra = types.ThinkingConfig(thinking_budget=0)
+            elif "2.5" in m:
+                fikra = None   # 2.5 Pro haiwezi kuzima kufikiri
+            else:
+                fikra = types.ThinkingConfig(thinking_level="low")
+            if fikra is not None:
+                return types.GenerateContentConfig(thinking_config=fikra, **kwargs)
+        except Exception:  # noqa: BLE001
+            _FIKRA_HAZIKUBALIKI["x"] = True
+    return types.GenerateContentConfig(**kwargs)
+
+
+def _piga_gemini_haraka(model: str, contents, **kwargs):
+    """Ombi la Gemini kwa config ya haraka; likikataliwa kwa sababu ya 'thinking', rudia bila hiyo."""
+    def call():
+        try:
+            return _client().models.generate_content(model=model, contents=contents,
+                                                     config=_config_ya_haraka(model, **kwargs))
+        except Exception as e:  # noqa: BLE001
+            if "think" in str(e).lower() and not _FIKRA_HAZIKUBALIKI["x"]:
+                _FIKRA_HAZIKUBALIKI["x"] = True
+                return _client().models.generate_content(model=model, contents=contents,
+                                                         config=types.GenerateContentConfig(**kwargs))
+            raise
+    return _retry(call)
 
 
 def _native_of(target_name: str, native_name: str = None) -> str:
@@ -238,6 +283,8 @@ def _transcribe(audio_bytes: bytes, target_name: str, native_name: str = None) -
 # Jina moja lisilo la jinsia (sauti yoyote ya mwalimu inalingana nalo)
 TUTOR_NAME = "Amani"
 DRILL_MAX_TRIES = 2
+_MWANZO_WA_SOMO = ("(Start the lesson: greet me warmly, introduce yourself by your name as my teacher in one short, "
+                   "friendly sentence, ask my name if you do not know it yet, then ask one simple first question.)")
 
 
 def _tutor_name(target_name: str) -> str:
@@ -324,6 +371,7 @@ HOW YOU BEHAVE (like a great human teacher, not a machine):
 - Be warm, patient and encouraging, with a little light humour. Sound like a person talking, never like a report.
 - React first, then teach: open with a short natural reaction to what the learner just did (praise, empathy, a smile in words), in the same language as that part of your reply.
 - Keep every turn short, with ONE teaching point at a time.
+- On the very first turn, introduce yourself by name ({_tutor_name(target_name)}) in one short friendly sentence. If the learner tells you their name, remember it and use it now and then.
 - Correct gently by recasting: never say "wrong". Naturally repeat the learner's sentence correctly inside "say", then carry on. Put the corrected sentence in "correction". Give a "tip" only when the same kind of mistake has happened before or the learner asks why.
 - Repeat-after-me: whenever you teach a new useful phrase (always after answering a question, sometimes during practice), set "repeat_target" to that short {target} phrase (at most 6 words) and, at the end of "say", invite the learner to say it. Otherwise "".
 {coach_txt}
@@ -335,10 +383,11 @@ Return ONLY a JSON object with exactly these keys:
 "answer": if intent is "question", a clear answer written in natural, fluent, grammatical {native}, exactly as a native {native}-speaking teacher would write it (no word-for-word or awkward phrasing), 1 to 3 short sentences, no markdown. Put every {target} word or phrase inside double quotes, for example: Kusema "njoo tule" kwa Kiingereza, unasema "Come, let's eat." Otherwise "".
 "answer_spoken": the same answer rewritten to be read aloud by a {native} voice: {native} only, with NO {target} words at all. Explain the meaning and refer the learner to the example that follows instead of saying the {target} words. "" if intent is "practice".
 "say": what you say aloud, in {target} only, 1 to 3 short natural spoken sentences, no emojis, no markdown, ending with one simple question. If intent is "question", give one short {target} example related to your answer and invite the learner to try saying it.
-"translation": a {native} translation of "say".
+"translation": a full {native} translation of "say". Translate everything into {native}; when you keep a {target} phrase the learner must say, put it in double quotes followed by its {native} meaning in parentheses, e.g. Unaweza kusema: "Yes, I have animals" (Ndiyo, nina wanyama).
 "correction": if intent is "practice" and the learner's {target} had a mistake, the corrected sentence in {target}; otherwise "".
 "tip": if there was a mistake, one short {native} sentence explaining it; otherwise "".
 "repeat_target": see above; a {target} phrase or "".
+"repeat_meaning": the {native} meaning of "repeat_target", or "".
 "drill_result": see above; "pass", "retry", "moveon", "skipped" or "".
 "new_words": up to 3 useful new words or phrases from "say", as a list of objects {{"word": "...", "meaning": "..."}} with the meaning in {native}.
 {pron}
@@ -349,7 +398,7 @@ def _parse_turn(raw: str) -> dict:
     """Soma JSON ya mwalimu; kama imevunjika, tumia maandishi yote kama 'say'."""
     empty = {"say": "", "translation": "", "correction": "", "tip": "", "new_words": [],
              "heard": "", "intent": "practice", "answer": "", "answer_spoken": "", "pron": {}, "spoken": "",
-             "repeat_target": "", "drill_result": ""}
+             "repeat_target": "", "repeat_meaning": "", "drill_result": ""}
     raw = (raw or "").strip()
     cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw, flags=re.IGNORECASE).strip()
     try:
@@ -363,7 +412,8 @@ def _parse_turn(raw: str) -> dict:
         empty["say"] = "" if cleaned.startswith(("{", "[")) else raw
         return empty
     out = dict(empty)
-    for k in ("say", "translation", "correction", "tip", "heard", "answer", "answer_spoken", "repeat_target"):
+    for k in ("say", "translation", "correction", "tip", "heard", "answer", "answer_spoken", "repeat_target",
+              "repeat_meaning"):
         v = data.get(k, "")
         out[k] = v.strip() if isinstance(v, str) else ""
     dr = str(data.get("drill_result", "")).strip().lower()
@@ -409,7 +459,7 @@ def _sheria_za_kiswahili(maandishi: str) -> str:
 def _safisha_kiswahili(turn: dict, target_name: str, native_name: str):
     """Pitisha sehemu za Kiswahili za jibu kwenye sheria za baada ya AI."""
     if native_name == "Kiswahili":
-        for k in ("answer", "answer_spoken", "translation", "tip"):
+        for k in ("answer", "answer_spoken", "translation", "tip", "repeat_meaning"):
             turn[k] = _sheria_za_kiswahili(turn.get(k, ""))
     if target_name == "Kiswahili":
         for k in ("say", "correction"):
@@ -441,14 +491,14 @@ def _to_contents(msgs, opening=False):
         role = "user" if m["role"] == "user" else "model"
         contents.append(types.Content(role=role, parts=[types.Part(text=_model_text(m))]))
     if opening or not contents or contents[0].role != "user":
-        contents.insert(0, types.Content(role="user", parts=[types.Part(text="(Start the lesson: greet me warmly and ask one simple first question.)")]))
+        contents.insert(0, types.Content(role="user", parts=[types.Part(text=_MWANZO_WA_SOMO)]))
     return contents
 
 
 def _flatten(msgs, opening=False) -> str:
     """Mazungumzo kama ujumbe mmoja, kwa injini zinazopokea 'mfumo + mtumiaji' tu (mfano CerebralCortex.piga_json)."""
     if opening or not msgs:
-        return "(Start the lesson: greet me warmly and ask one simple first question.)"
+        return _MWANZO_WA_SOMO
     lines = [f"{'Learner' if m['role'] == 'user' else 'Tutor'}: {_model_text(m)}" for m in msgs[-HISTORY_WINDOW:]]
     return ("Conversation so far (oldest first):\n" + "\n".join(lines) +
             "\n\nReply now to the learner's last message, following the JSON format.")
@@ -463,17 +513,8 @@ def _tutor_turn(msgs, target_name, level_name, scenario_name, opening=False, cha
     else:
         contents = _to_contents(msgs, opening=opening)
 
-        def call():
-            return _client().models.generate_content(
-                model=_text_model(),
-                contents=contents,
-                config=types.GenerateContentConfig(
-                    system_instruction=system,
-                    temperature=0.7,
-                    response_mime_type="application/json",
-                ),
-            )
-        raw = _retry(call).text or ""
+        raw = _piga_gemini_haraka(_text_model(), contents, system_instruction=system, temperature=0.7,
+                                  response_mime_type="application/json").text or ""
     turn = _parse_turn(raw)
     _apply_intent(turn, forced_intent)
     if not turn["say"] and not turn["answer"]:
@@ -498,17 +539,9 @@ def _audio_turn(wav: bytes, msgs, target_name, level_name, scenario_name, native
         types.Part.from_bytes(data=wav, mime_type=_audio_format(wav)),
     ]))
 
-    def call():
-        return _client().models.generate_content(
-            model=_stt_model(),
-            contents=contents,
-            config=types.GenerateContentConfig(
-                system_instruction=system,
-                temperature=0.5,
-                response_mime_type="application/json",
-            ),
-        )
-    turn = _parse_turn(_retry(call).text or "")
+    jibu = _piga_gemini_haraka(_stt_model(), contents, system_instruction=system, temperature=0.5,
+                               response_mime_type="application/json")
+    turn = _parse_turn(jibu.text or "")
     _apply_intent(turn, forced_intent)
     if not turn["heard"]:
         raise _HakunaSauti("Sikusikia vizuri. Jaribu tena karibu na kipaza sauti.")
@@ -653,6 +686,34 @@ def _trim_old_audio(history):
         m["audio_answer"] = None
 
 
+def _anza_kwa_nyuma(fn, *args):
+    """Endesha fn(*args) kwenye thread ya pembeni (pamoja na muktadha wa Streamlit)."""
+    import threading
+    hifadhi = {}
+
+    def kazi():
+        try:
+            hifadhi["jibu"] = fn(*args)
+        except Exception as e:  # noqa: BLE001
+            hifadhi["kosa"] = e
+    t = threading.Thread(target=kazi, daemon=True)
+    try:
+        from streamlit.runtime.scriptrunner import add_script_run_ctx
+        add_script_run_ctx(t)
+    except Exception:  # noqa: BLE001
+        pass
+    t.start()
+    return t, hifadhi
+
+
+def _matokeo_ya_nyuma(kazi, muda_s: float = 60):
+    if not kazi:
+        return None
+    t, hifadhi = kazi
+    t.join(muda_s)
+    return hifadhi.get("jibu")
+
+
 def _coach_mpya() -> dict:
     return {"drill": None, "weak": [], "perf": [], "mood": ""}
 
@@ -779,7 +840,10 @@ def _run_turn(inp, msgs, target_name, level_name, scenario_name, native_name, ra
 # ---------------------------------------------------------------- Kiolesura
 def render_voice_tutor(speak_fn=None, allow_turn=None, usage_hook=None, api_key=None,
                        gemini_client=None, voices=None, paces=None, languages=None,
-                       text_model=None, chat_fn=None, transcribe_fn=None, default_native=None):
+                       text_model=None, chat_fn=None, transcribe_fn=None, default_native=None,
+                       alama=None):
+    """alama: maandishi ya chanzo (jina na kiungo cha app) yanayoongezwa mwishoni mwa faili linalopakuliwa.
+    Pitisha None kwa wateja waliolipia (hakuna alama)."""
     speak = speak_fn or _default_speak
     ss = st.session_state
     if api_key:
@@ -905,15 +969,13 @@ def render_voice_tutor(speak_fn=None, allow_turn=None, usage_hook=None, api_key=
                     coach=dict(ss.vt_coach, learner_name=learner_name))
                 _safisha_kiswahili(turn, target_name, native_name)
                 status.update(label="Mwalimu anaongea...")
-                audio = speak(turn["say"], target_name, voice, pace) if turn["say"] else None
-                audio_answer = None
                 kusomwa = _maandishi_ya_kusomwa(turn) if turn["intent"] == "question" else ""
-                if kusomwa and speak_answer:
-                    try:
-                        kasi_ya_maelezo = "Kawaida" if "Kawaida" in pace_opts else pace
-                        audio_answer = speak(kusomwa, native_name, voice, kasi_ya_maelezo)
-                    except Exception:  # noqa: BLE001
-                        audio_answer = None   # maelezo bado yanaonekana kwa maandishi
+                kasi_ya_maelezo = "Kawaida" if "Kawaida" in pace_opts else pace
+                # Sauti mbili zinatengenezwa kwa wakati mmoja (si moja baada ya nyingine): nusu ya muda wa kusubiri
+                kazi_ya_maelezo = (_anza_kwa_nyuma(speak, kusomwa, native_name, voice, kasi_ya_maelezo)
+                                   if kusomwa and speak_answer else None)
+                audio = speak(turn["say"], target_name, voice, pace) if turn["say"] else None
+                audio_answer = _matokeo_ya_nyuma(kazi_ya_maelezo)   # None ikishindwa: maelezo yanabaki kwa maandishi
                 # Sauti moja inayoendelea: maelezo (lugha yako) + kituo kifupi + mfano (lugha unayojifunza)
                 if audio_answer and audio:
                     moja = _unganisha_wav([audio_answer, audio])
@@ -935,6 +997,7 @@ def render_voice_tutor(speak_fn=None, allow_turn=None, usage_hook=None, api_key=
                 "answer": turn["answer"],
                 "intent": turn["intent"],
                 "repeat_target": turn.get("repeat_target", ""),
+                "repeat_meaning": turn.get("repeat_meaning", ""),
                 "audio": audio,
                 "audio_answer": audio_answer,
                 "extra": {k: turn[k] for k in ("translation", "correction", "tip")},
@@ -989,7 +1052,8 @@ def render_voice_tutor(speak_fn=None, allow_turn=None, usage_hook=None, api_key=
                     if pr.get("score") is not None:
                         st.caption(f"Matamshi: {pr['score']}/100. {pr.get('note', '')}")
                     # Kinga (C): kitufe kinaonekana kwenye zamu ya mwisho tu
-                    if i == last_user and ss.vt_last_input:
+                    zoezi = m.get("drill_result") in ("pass", "retry", "moveon")
+                    if i == last_user and ss.vt_last_input and not zoezi:
                         mbadala = "practice" if m.get("intent") == "question" else "question"
                         lebo = ("🎯 Nilikuwa nafanya mazoezi" if mbadala == "practice"
                                 else "❓ Nilikuwa nauliza swali")
@@ -1010,7 +1074,8 @@ def render_voice_tutor(speak_fn=None, allow_turn=None, usage_hook=None, api_key=
                     if show_tr and ex.get("translation"):
                         st.caption(f"Tafsiri: {ex['translation']}")
                     if m.get("repeat_target"):
-                        st.markdown(f"🔁 **Sasa wewe sema:** {m['repeat_target']}")
+                        maana = f" _({m['repeat_meaning']})_" if m.get("repeat_meaning") else ""
+                        st.markdown(f"🔁 **Sasa wewe sema:** {m['repeat_target']}{maana}")
                     if m.get("audio"):
                         _play(m["audio"], autoplay=play_now)
                     if i == last:
@@ -1031,7 +1096,8 @@ def render_voice_tutor(speak_fn=None, allow_turn=None, usage_hook=None, api_key=
                     st.write(f"**{w}**: {mn}")
         st.download_button(
             "Pakua mazungumzo",
-            data=_transcript_text(ss.vt_history, ss.vt_vocab, ss.vt_summary),
+            data=_transcript_text(ss.vt_history, ss.vt_vocab, ss.vt_summary)
+            + (f"\n\n{alama}\n" if alama else ""),
             file_name="somo_la_lugha.txt",
             mime="text/plain",
         )
