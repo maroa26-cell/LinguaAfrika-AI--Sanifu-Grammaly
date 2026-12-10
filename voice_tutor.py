@@ -1,3 +1,4 @@
+
 """
 Roboti wa Sauti wa Kufundisha Lugha (Voice Tutor) v4 - moduli ya Streamlit.
 
@@ -7,6 +8,17 @@ Mzunguko wa mazungumzo:
     3. Mwalimu (AI) anajibu kwa lugha unayojifunza, anasahihisha makosa yako,
        anakupa tafsiri, maneno mapya na swali la kuendeleza mazungumzo
     4. Anachosema mwalimu (lugha moja tu, kwa matamshi mazuri) kinachezwa lenyewe
+
+Mambo mapya katika v4.1 (mwalimu kama binadamu):
+    - Tabia: mwalimu "Amani", mchangamfu na mvumilivu; anaanza kwa kuitikia kama binadamu, kisha anafundisha,
+      na anakuita kwa jina lako (kisanduku cha hiari "Jina lako").
+    - Anasahihisha kwa kurudia sentensi yako kwa usahihi ndani ya jibu lake, bila kusema "umekosea".
+    - "Sasa wewe sema": zoezi la kurudia. Ukikosea, analisema tena polepole kwa vipande; baada ya majaribio 2
+      anakusifu na kuendelea, na neno hilo linaingia kwenye orodha ya kurudiwa baadaye.
+    - Kumbukumbu ya somo: makosa ya awali yanarudishwa kwenye mazungumzo kila baada ya zamu kadhaa.
+    - Anabadilika: ukikwama anarahisisha; ukifanya vizuri zamu 3 mfululizo anaongeza ugumu kidogo.
+    - Sauti moja: maelezo (lugha yako) na mfano (lugha unayojifunza) zinaunganishwa kuwa klipu moja yenye kituo kifupi,
+      kila sehemu kwa lafudhi yake sahihi.
 
 Mambo mapya katika v4:
     - "Lugha yako": lugha unayoielewa. Unaitumia kuongea na kuuliza maswali, na mwalimu anaitumia
@@ -223,8 +235,51 @@ def _transcribe(audio_bytes: bytes, target_name: str, native_name: str = None) -
     return (_retry(call).text or "").strip()
 
 
+# Jina moja lisilo la jinsia (sauti yoyote ya mwalimu inalingana nalo)
+TUTOR_NAME = "Amani"
+DRILL_MAX_TRIES = 2
+
+
+def _tutor_name(target_name: str) -> str:
+    return TUTOR_NAME
+
+
+def _coach_block(coach, target, native) -> str:
+    """Hali ya somo kwa maagizo: jina la mwanafunzi, zoezi la kurudia, makosa ya awali, na kasi ya mwanafunzi."""
+    if not coach:
+        return ""
+    lines = []
+    if coach.get("learner_name"):
+        lines.append(f"- The learner's name is {coach['learner_name']}. Use it now and then (not every turn).")
+    drill = coach.get("drill")
+    if drill and drill.get("phrase"):
+        lines.append(
+            f'- PENDING REPEAT DRILL: the learner was asked to say "{drill["phrase"]}". This is attempt '
+            f'{drill.get("tries", 1)} of {DRILL_MAX_TRIES}. Judge their attempt (use the audio when you have it) and set '
+            '"drill_result": "pass" if it is close enough for their level (celebrate briefly, then move on); '
+            f'"retry" if it is not right and this is attempt 1 (model it again slowly, broken into chunks separated by '
+            '" ... ", ask them to try once more, and keep the same "repeat_target"); "moveon" if attempt '
+            f'{DRILL_MAX_TRIES} is still not right (praise the effort warmly, say the phrase once more, and continue). '
+            'If the learner asks something else instead, "skipped" and answer them.')
+    else:
+        lines.append('- No repeat drill is pending: "drill_result" must be "".')
+    if coach.get("weak"):
+        items = "; ".join(f'"{w}"' for w in coach["weak"][-5:])
+        lines.append(f"- Earlier the learner struggled with: {items}. About every third turn, bring one back "
+                     "naturally so they can use it again (spaced practice).")
+    mood = coach.get("mood")
+    if mood == "struggling":
+        lines.append(f"- The learner has found the last turns hard: simplify, use shorter {target} sentences, "
+                     f"give a little more {native} support, and be extra encouraging.")
+    elif mood == "doing_well":
+        lines.append(f"- The learner is doing well: raise the challenge a little (slightly longer sentences, "
+                     "one new word or structure).")
+    return "\nLESSON STATE:\n" + "\n".join(lines) + "\n" if lines else ""
+
+
 def _system_prompt(target_name: str, level_name: str, scenario_name: str, native_name: str = None,
-                   forced_intent: str = None, from_audio: bool = False, rate_pron: bool = False) -> str:
+                   forced_intent: str = None, from_audio: bool = False, rate_pron: bool = False,
+                   coach: dict = None) -> str:
     target = LANGS[target_name]
     native = _native_of(target_name, native_name)
     extra = ""
@@ -257,12 +312,21 @@ def _system_prompt(target_name: str, level_name: str, scenario_name: str, native
                 f'naturalness of the {target} speech>, "note": "<one short {native} sentence naming the one sound or '
                 'word to practise, or praise>"}; otherwise null.\n')
 
-    return f"""You are a warm, patient {target} conversation tutor.
+    coach_txt = _coach_block(coach, target, native)
+
+    return f"""You are {_tutor_name(target_name)}, a real, human {target} teacher having a live spoken lesson with one learner.
 The learner understands {native}. They use {native} to ask you questions, and you use {native} to explain.
 Learner level: {LEVELS[level_name]}.
 Scenario: {SCENARIOS[scenario_name]}
 Stay in the scenario's role, but keep teaching.{extra}
 
+HOW YOU BEHAVE (like a great human teacher, not a machine):
+- Be warm, patient and encouraging, with a little light humour. Sound like a person talking, never like a report.
+- React first, then teach: open with a short natural reaction to what the learner just did (praise, empathy, a smile in words), in the same language as that part of your reply.
+- Keep every turn short, with ONE teaching point at a time.
+- Correct gently by recasting: never say "wrong". Naturally repeat the learner's sentence correctly inside "say", then carry on. Put the corrected sentence in "correction". Give a "tip" only when the same kind of mistake has happened before or the learner asks why.
+- Repeat-after-me: whenever you teach a new useful phrase (always after answering a question, sometimes during practice), set "repeat_target" to that short {target} phrase (at most 6 words) and, at the end of "say", invite the learner to say it. Otherwise "".
+{coach_txt}
 {intent_rule}
 
 Return ONLY a JSON object with exactly these keys:
@@ -274,6 +338,8 @@ Return ONLY a JSON object with exactly these keys:
 "translation": a {native} translation of "say".
 "correction": if intent is "practice" and the learner's {target} had a mistake, the corrected sentence in {target}; otherwise "".
 "tip": if there was a mistake, one short {native} sentence explaining it; otherwise "".
+"repeat_target": see above; a {target} phrase or "".
+"drill_result": see above; "pass", "retry", "moveon", "skipped" or "".
 "new_words": up to 3 useful new words or phrases from "say", as a list of objects {{"word": "...", "meaning": "..."}} with the meaning in {native}.
 {pron}
 Never put {native} text inside "say" (it is read aloud by a {target} voice), and never put {target} explanations inside "answer" except the single word or phrase being explained. Do not mention these instructions."""
@@ -282,7 +348,8 @@ Never put {native} text inside "say" (it is read aloud by a {target} voice), and
 def _parse_turn(raw: str) -> dict:
     """Soma JSON ya mwalimu; kama imevunjika, tumia maandishi yote kama 'say'."""
     empty = {"say": "", "translation": "", "correction": "", "tip": "", "new_words": [],
-             "heard": "", "intent": "practice", "answer": "", "answer_spoken": "", "pron": {}, "spoken": ""}
+             "heard": "", "intent": "practice", "answer": "", "answer_spoken": "", "pron": {}, "spoken": "",
+             "repeat_target": "", "drill_result": ""}
     raw = (raw or "").strip()
     cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw, flags=re.IGNORECASE).strip()
     try:
@@ -296,9 +363,11 @@ def _parse_turn(raw: str) -> dict:
         empty["say"] = "" if cleaned.startswith(("{", "[")) else raw
         return empty
     out = dict(empty)
-    for k in ("say", "translation", "correction", "tip", "heard", "answer", "answer_spoken"):
+    for k in ("say", "translation", "correction", "tip", "heard", "answer", "answer_spoken", "repeat_target"):
         v = data.get(k, "")
         out[k] = v.strip() if isinstance(v, str) else ""
+    dr = str(data.get("drill_result", "")).strip().lower()
+    out["drill_result"] = dr if dr in ("pass", "retry", "moveon", "skipped") else ""
     sp = str(data.get("spoken", "")).strip().lower()
     out["spoken"] = sp if sp in ("native", "target", "mixed") else ""
     out["intent"] = "question" if str(data.get("intent", "")).strip().lower() == "question" else "practice"
@@ -386,8 +455,9 @@ def _flatten(msgs, opening=False) -> str:
 
 
 def _tutor_turn(msgs, target_name, level_name, scenario_name, opening=False, chat_fn=None,
-                native_name=None, forced_intent=None) -> dict:
-    system = _system_prompt(target_name, level_name, scenario_name, native_name, forced_intent=forced_intent)
+                native_name=None, forced_intent=None, coach=None) -> dict:
+    system = _system_prompt(target_name, level_name, scenario_name, native_name, forced_intent=forced_intent,
+                            coach=coach)
     if chat_fn is not None:
         raw = chat_fn(system, _flatten(msgs, opening=opening))
     else:
@@ -412,11 +482,11 @@ def _tutor_turn(msgs, target_name, level_name, scenario_name, opening=False, cha
 
 
 def _audio_turn(wav: bytes, msgs, target_name, level_name, scenario_name, native_name=None,
-                forced_intent=None, rate_pron=False) -> dict:
+                forced_intent=None, rate_pron=False, coach=None) -> dict:
     """NJIA KUU (v4): sauti inakwenda moja kwa moja kwa Gemini, ombi moja.
     Gemini inanakili, inatambua nia (swali/mazoezi), inajibu, na (ukitaka) inatoa alama ya matamshi."""
     system = _system_prompt(target_name, level_name, scenario_name, native_name,
-                            forced_intent=forced_intent, from_audio=True, rate_pron=rate_pron)
+                            forced_intent=forced_intent, from_audio=True, rate_pron=rate_pron, coach=coach)
     contents = []
     for m in msgs[-HISTORY_WINDOW:]:
         role = "user" if m["role"] == "user" else "model"
@@ -583,13 +653,83 @@ def _trim_old_audio(history):
         m["audio_answer"] = None
 
 
+def _coach_mpya() -> dict:
+    return {"drill": None, "weak": [], "perf": [], "mood": ""}
+
+
+def _ongeza_dhaifu(coach: dict, kitu: str):
+    kitu = (kitu or "").strip()[:80]
+    if kitu and kitu not in coach["weak"]:
+        coach["weak"] = (coach["weak"] + [kitu])[-6:]
+
+
+def _sasisha_coach(coach: dict, turn: dict, mwanzo: bool = False):
+    """Baada ya kila zamu: zoezi la kurudia, makosa ya kukumbuka, na mwenendo wa mwanafunzi."""
+    drill, res = coach.get("drill"), turn.get("drill_result", "")
+    mwenendo = None
+    if drill:
+        if res == "retry" and drill.get("tries", 1) < DRILL_MAX_TRIES:
+            drill["tries"] = drill.get("tries", 1) + 1
+            mwenendo = "struggle"
+        else:
+            if res in ("retry", "moveon"):
+                _ongeza_dhaifu(coach, drill["phrase"])
+                mwenendo = "struggle"
+            elif res == "pass":
+                mwenendo = "good"
+            coach["drill"] = None
+    if not coach.get("drill") and turn.get("repeat_target"):
+        coach["drill"] = {"phrase": turn["repeat_target"], "tries": 1}
+    if turn.get("correction"):
+        _ongeza_dhaifu(coach, turn["correction"])
+        mwenendo = "struggle"
+    elif mwenendo is None and turn.get("intent") == "practice" and not mwanzo:
+        mwenendo = "good"
+    if mwenendo:
+        coach["perf"] = (coach["perf"] + [mwenendo])[-4:]
+    karibuni = coach["perf"][-3:]
+    if karibuni.count("struggle") >= 2:
+        coach["mood"] = "struggling"
+    elif len(karibuni) == 3 and all(x == "good" for x in karibuni):
+        coach["mood"] = "doing_well"
+    else:
+        coach["mood"] = ""
+
+
+def _unganisha_wav(vipande, kimya_s: float = 0.45):
+    """Unganisha WAV kadhaa kuwa klipu moja yenye kituo kifupi kati yake.
+    Inarudisha None kama muundo hautofautiani (klipu mbili zitaonyeshwa kama awali)."""
+    try:
+        params, fremu = None, []
+        for b in vipande:
+            if not b or b[:4] != b"RIFF":
+                return None
+            with wave.open(io.BytesIO(b), "rb") as w:
+                p = (w.getnchannels(), w.getsampwidth(), w.getframerate())
+                if params and p != params:
+                    return None
+                params = p
+                fremu.append(w.readframes(w.getnframes()))
+        ch, sw, fr = params
+        kimya = b"\x00" * int(fr * kimya_s) * sw * ch
+        out = io.BytesIO()
+        with wave.open(out, "wb") as w:
+            w.setnchannels(ch)
+            w.setsampwidth(sw)
+            w.setframerate(fr)
+            w.writeframes(kimya.join(fremu))
+        return out.getvalue()
+    except Exception:  # noqa: BLE001
+        return None
+
+
 def _set_override(intent):
     """Kinga (C): kitufe cha kurekebisha nia kinaita hii kabla ya script kukimbia upya."""
     st.session_state["vt_override"] = intent
 
 
 def _run_turn(inp, msgs, target_name, level_name, scenario_name, native_name, rate_pron,
-              chat_fn, transcribe_fn, forced_intent=None, status=None):
+              chat_fn, transcribe_fn, forced_intent=None, status=None, coach=None):
     """Zamu moja: inarudisha (maandishi ya mwanafunzi, turn, ilitoka kwenye sauti?).
     inp = {"wav": bytes} au {"text": str} au {"opening": True}."""
     def label(t):
@@ -598,11 +738,12 @@ def _run_turn(inp, msgs, target_name, level_name, scenario_name, native_name, ra
 
     if inp.get("opening"):
         return "", _tutor_turn(msgs, target_name, level_name, scenario_name, opening=True,
-                               chat_fn=chat_fn, native_name=native_name), False
+                               chat_fn=chat_fn, native_name=native_name, coach=coach), False
 
     if inp.get("text"):
         turn = _tutor_turn(msgs + [{"role": "user", "content": inp["text"]}], target_name, level_name,
-                           scenario_name, chat_fn=chat_fn, native_name=native_name, forced_intent=forced_intent)
+                           scenario_name, chat_fn=chat_fn, native_name=native_name, forced_intent=forced_intent,
+                           coach=coach)
         return inp["text"], turn, False
 
     wav = inp["wav"]
@@ -610,7 +751,7 @@ def _run_turn(inp, msgs, target_name, level_name, scenario_name, native_name, ra
     try:
         label("Mwalimu anakusikiliza...")
         turn = _audio_turn(wav, msgs, target_name, level_name, scenario_name, native_name,
-                           forced_intent=forced_intent, rate_pron=rate_pron)
+                           forced_intent=forced_intent, rate_pron=rate_pron, coach=coach)
         return turn["heard"], turn, True
     except _HakunaSauti:
         raise   # hakuna sauti inayoeleweka: mwambie mwanafunzi arudie
@@ -628,7 +769,8 @@ def _run_turn(inp, msgs, target_name, level_name, scenario_name, native_name, ra
         raise ValueError("Sikusikia vizuri. Jaribu tena karibu na kipaza sauti.")
     label("Mwalimu anafikiria...")
     turn = _tutor_turn(msgs + [{"role": "user", "content": user_text}], target_name, level_name,
-                       scenario_name, chat_fn=chat_fn, native_name=native_name, forced_intent=forced_intent)
+                       scenario_name, chat_fn=chat_fn, native_name=native_name, forced_intent=forced_intent,
+                       coach=coach)
     if rate_pron and turn["intent"] == "practice":
         turn["pron"] = _rate_pronunciation(wav, user_text, target_name, native_name)
     return user_text, turn, True
@@ -655,6 +797,8 @@ def render_voice_tutor(speak_fn=None, allow_turn=None, usage_hook=None, api_key=
     ss.setdefault("vt_error", "")
     ss.setdefault("vt_last_input", None)   # sauti/maandishi ya zamu ya mwisho (kwa kitufe cha kinga)
     ss.setdefault("vt_override", None)
+    ss.setdefault("vt_coach", _coach_mpya())     # hali ya mwalimu: zoezi la kurudia, makosa, mwenendo
+    ss.setdefault("vt_coach_prev", None)         # nakala kabla ya zamu ya mwisho (kwa kitufe cha kinga)
 
     lang_opts = [l for l in (languages or LANGS) if l in LANGS] or list(LANGS)
     voice_opts = list(voices or VOICES)
@@ -680,6 +824,8 @@ def render_voice_tutor(speak_fn=None, allow_turn=None, usage_hook=None, api_key=
     voice = c5.selectbox("Sauti", voice_opts, key="vt_voice")
     pace = c6.selectbox("Kasi", pace_opts, key="vt_pace")
     show_tr = c7.toggle("Onyesha tafsiri", value=True, key="vt_show_tr")
+    learner_name = st.text_input("Jina lako (hiari, mwalimu atakuita kwa jina)", key="vt_learner_name",
+                                 max_chars=40).strip()
     t1, t2 = st.columns(2)
     speak_answer = t1.toggle("Mwalimu asome majibu ya maswali kwa sauti", value=True, key="vt_speak_answer")
     rate_pron = t2.toggle("Tathmini matamshi yangu (alama 0-100)", value=False, key="vt_pron")
@@ -711,7 +857,7 @@ def render_voice_tutor(speak_fn=None, allow_turn=None, usage_hook=None, api_key=
     # ---- Anza upya
     if reset:
         for k in ("vt_history", "vt_vocab", "vt_stats", "vt_summary", "vt_error", "vt_autoplay",
-                  "vt_last_input", "vt_override"):
+                  "vt_last_input", "vt_override", "vt_coach", "vt_coach_prev"):
             ss.pop(k, None)
         ss.vt_mic_n += 1
         st.rerun()
@@ -729,6 +875,8 @@ def render_voice_tutor(speak_fn=None, allow_turn=None, usage_hook=None, api_key=
     if ss.vt_override in INTENTS and ss.vt_last_input:
         # Kinga (C): ondoa zamu ya mwisho, irudie kwa nia aliyoithibitisha mwanafunzi
         forced, inp = ss.vt_override, ss.vt_last_input
+        if ss.vt_coach_prev is not None:
+            ss.vt_coach = json.loads(ss.vt_coach_prev)
         if ss.vt_history and ss.vt_history[-1]["role"] == "assistant":
             old = ss.vt_history.pop()
             ss.vt_stats["fixes"] -= 1 if (old.get("extra") or {}).get("correction") else 0
@@ -753,7 +901,8 @@ def render_voice_tutor(speak_fn=None, allow_turn=None, usage_hook=None, api_key=
                 msgs = [{k: m.get(k) for k in ("role", "content", "answer")} for m in ss.vt_history]
                 user_text, turn, heard = _run_turn(
                     inp, msgs, target_name, level_name, scenario_name, native_name, rate_pron,
-                    chat_fn, transcribe_fn, forced_intent=forced, status=status)
+                    chat_fn, transcribe_fn, forced_intent=forced, status=status,
+                    coach=dict(ss.vt_coach, learner_name=learner_name))
                 _safisha_kiswahili(turn, target_name, native_name)
                 status.update(label="Mwalimu anaongea...")
                 audio = speak(turn["say"], target_name, voice, pace) if turn["say"] else None
@@ -765,18 +914,27 @@ def render_voice_tutor(speak_fn=None, allow_turn=None, usage_hook=None, api_key=
                         audio_answer = speak(kusomwa, native_name, voice, kasi_ya_maelezo)
                     except Exception:  # noqa: BLE001
                         audio_answer = None   # maelezo bado yanaonekana kwa maandishi
+                # Sauti moja inayoendelea: maelezo (lugha yako) + kituo kifupi + mfano (lugha unayojifunza)
+                if audio_answer and audio:
+                    moja = _unganisha_wav([audio_answer, audio])
+                    if moja:
+                        audio, audio_answer = moja, None
                 status.update(label="Tayari", state="complete")
 
+            ss.vt_coach_prev = json.dumps(ss.vt_coach)
+            _sasisha_coach(ss.vt_coach, turn, mwanzo=bool(inp.get("opening")))
             if not inp.get("opening"):
                 ss.vt_last_input = inp
                 ss.vt_history.append({"role": "user", "content": user_text, "heard": heard,
                                       "pron": turn.get("pron") or {}, "intent": turn["intent"],
-                                      "spoken": turn.get("spoken", "")})
+                                      "spoken": turn.get("spoken", ""),
+                                      "drill_result": turn.get("drill_result", "")})
             ss.vt_history.append({
                 "role": "assistant",
                 "content": turn["say"],
                 "answer": turn["answer"],
                 "intent": turn["intent"],
+                "repeat_target": turn.get("repeat_target", ""),
                 "audio": audio,
                 "audio_answer": audio_answer,
                 "extra": {k: turn[k] for k in ("translation", "correction", "tip")},
@@ -823,6 +981,10 @@ def render_voice_tutor(speak_fn=None, allow_turn=None, usage_hook=None, api_key=
                             f"Umeuliza kwa {target_name}, ambayo umeichagua kama lugha unayojifunza. "
                             f"Kama {target_name} ndiyo lugha unayoielewa, ichague kwenye 'Lugha yako', "
                             "na uchague lugha unayotaka kujifunza kwenye 'Lugha unayojifunza'.")
+                    beji = {"pass": "✅ Umeweza!", "retry": "🔁 Karibu! Jaribu tena",
+                            "moveon": "👏 Umejitahidi, tutalirudia baadaye"}.get(m.get("drill_result", ""))
+                    if beji:
+                        st.markdown(beji)
                     pr = m.get("pron") or {}
                     if pr.get("score") is not None:
                         st.caption(f"Matamshi: {pr['score']}/100. {pr.get('note', '')}")
@@ -847,6 +1009,8 @@ def render_voice_tutor(speak_fn=None, allow_turn=None, usage_hook=None, api_key=
                         st.info(f"Sahihisho: {ex['correction']}" + (f"\n\n{ex['tip']}" if ex.get("tip") else ""))
                     if show_tr and ex.get("translation"):
                         st.caption(f"Tafsiri: {ex['translation']}")
+                    if m.get("repeat_target"):
+                        st.markdown(f"🔁 **Sasa wewe sema:** {m['repeat_target']}")
                     if m.get("audio"):
                         _play(m["audio"], autoplay=play_now)
                     if i == last:
