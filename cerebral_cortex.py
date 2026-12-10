@@ -1055,8 +1055,25 @@ class CerebralCortex:
     # ============================================================
     # SEHEMU YA KUZALISHA SAUTI (TTS) - Inarudisha bytes za WAV
     # ============================================================
+    def _mteja_wa_tts(self):
+        """v2.9: mteja maalum wa TTS kwenye API v1beta.
+        'speech_config' ni kipengele cha preview kilicho kwenye v1beta; ombi likienda kwenye toleo jingine la API
+        linakataliwa kwa '400 INVALID_ARGUMENT: Unknown name "speechConfig"'. Secret GEMINI_TTS_API_VERSION
+        inaweza kubadilisha toleo; ikishindwa kuundwa, mteja wa kawaida anatumika."""
+        if getattr(self, "_gemini_tts_client", None) is not None:
+            return self._gemini_tts_client
+        mteja = self.gemini_client
+        toleo = str(_siri("GEMINI_TTS_API_VERSION") or "v1beta").strip()
+        try:
+            mteja = genai.Client(api_key=self.gemini_key, http_options=types.HttpOptions(
+                api_version=toleo, timeout=GEMINI_MTEJA_TIMEOUT_MS))
+        except Exception as e:
+            logger.warning("_mteja_wa_tts: imeshindwa kuunda mteja wa %s: %s: %s", toleo, type(e).__name__, str(e)[:200])
+        self._gemini_tts_client = mteja
+        return mteja
+
     def _gemini_tts(self, maelekezo_kamili: str, sauti: str) -> Optional[bytes]:
-        jibu = self.gemini_client.models.generate_content(
+        jibu = self._mteja_wa_tts().models.generate_content(
             model=self.gemini_tts_modeli,
             contents=maelekezo_kamili,
             config=_config_ya_gemini(
@@ -1163,7 +1180,9 @@ class CerebralCortex:
                         self.injini_ya_sauti = "Gemini (lafudhi huongozwa na maelekezo)"
                         return self._pcm_kuwa_wav(pcm)
                 except Exception as e:
-                    logger.warning("_gemini_tts imeshindwa: %s: %s", type(e).__name__, str(e)[:120])
+                    # v2.9: ujumbe mrefu zaidi ili sababu kamili ionekane kwenye logi
+                    logger.warning("_gemini_tts imeshindwa (modeli %s): %s: %s",
+                                   self.gemini_tts_modeli, type(e).__name__, str(e)[:400])
                     continue  # jaribu rasimu fupi, kisha OpenAI
 
         # Hatua ya 2: OpenAI TTS kama akiba ya mwisho (sauti zake hazijazoea lugha za Afrika)
