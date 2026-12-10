@@ -61,6 +61,7 @@ Toleo 2.1 (marekebisho ya ukaguzi):
 
 import io
 import os
+import time
 import contextlib
 import contextvars
 import re
@@ -169,6 +170,14 @@ LUGHA_ZA_WHISPER = {"sw", "en", "fr", "ar", "zh", "pt", "ln", "zu", "tn"}
 GEMINI_TIMEOUT_S = 25.0          # maandishi (tafsiri, uhariri, JSON)
 GEMINI_SAUTI_TIMEOUT_S = 90.0    # sauti (imla ya sauti ndefu na TTS huchukua muda zaidi)
 GEMINI_MTEJA_TIMEOUT_MS = 60_000  # kikomo cha juu cha mteja; HttpOptions inapima MILISEKUNDE
+
+
+def _ni_kosa_la_ombi(e) -> bool:
+    """Kosa la 4xx (ombi limekataliwa: INVALID_ARGUMENT, NOT_FOUND, PERMISSION_DENIED); 429 si mojawapo."""
+    maandishi = f"{type(e).__name__} {e}"
+    if "429" in maandishi or "RESOURCE_EXHAUSTED" in maandishi:
+        return False
+    return any(k in maandishi for k in ("400", "INVALID_ARGUMENT", "404", "NOT_FOUND", "403", "PERMISSION_DENIED"))
 
 
 def _config_ya_gemini(timeout_s: Optional[float] = None, **kwargs):
@@ -587,6 +596,11 @@ def _mime_ya_gemini(jina, aina):
 
 
 class CerebralCortex:
+    # v2.11: Gemini TTS ikikataa ombi (4xx, kama 400 speechConfig au 404 modeli), inapumzishwa kwa muda huu
+    # ili kila sauti iende moja kwa moja kwenye akiba badala ya kusubiri majaribio mawili yanayoshindwa.
+    _gemini_tts_pumziko_hadi = 0.0
+    GEMINI_TTS_PUMZIKO_S = 600
+
     def __init__(self, client=None):
         # 1. Kipaumbele cha Kwanza: Google Gemini
         # v2.5: safisha nafasi tupu na nukuu za ziada (chanzo cha kawaida cha "401 API key not valid")
@@ -1158,7 +1172,7 @@ class CerebralCortex:
             return pcm_azure
 
         # Hatua ya 1: Gemini TTS (maelekezo kamili, kisha ya akiba yenye lafudhi pia)
-        if self.gemini_client:
+        if self.gemini_client and time.time() >= CerebralCortex._gemini_tts_pumziko_hadi:
             persona = PERSONA_YA_LAHAJA.get((msingi, lj)) or f"a native {lugha} speaker" + (f" ({lahaja})" if lahaja else "")
             kamili = (
                 "# AUDIO PROFILE\n"
@@ -1187,6 +1201,11 @@ class CerebralCortex:
                     # v2.9: ujumbe mrefu zaidi ili sababu kamili ionekane kwenye logi
                     logger.warning("_gemini_tts imeshindwa (modeli %s): %s: %s",
                                    self.gemini_tts_modeli, type(e).__name__, str(e)[:400])
+                    if _ni_kosa_la_ombi(e):
+                        # Ombi lenyewe limekataliwa: rasimu fupi itakataliwa vilevile. Pumzisha na nenda akiba.
+                        CerebralCortex._gemini_tts_pumziko_hadi = time.time() + CerebralCortex.GEMINI_TTS_PUMZIKO_S
+                        logger.warning("_gemini_tts imepumzishwa kwa sekunde %s", CerebralCortex.GEMINI_TTS_PUMZIKO_S)
+                        break
                     continue  # jaribu rasimu fupi, kisha OpenAI
 
         # Hatua ya 2: OpenAI TTS kama akiba ya mwisho (sauti zake hazijazoea lugha za Afrika)
