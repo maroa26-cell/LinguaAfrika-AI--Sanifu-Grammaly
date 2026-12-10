@@ -650,8 +650,6 @@ def render_voice_tutor(speak_fn=None, allow_turn=None, usage_hook=None, api_key=
     if majaribio:
         st.caption(f"{', '.join(majaribio)} iko kwenye majaribio: mwalimu wa AI anaweza kukosea zaidi kuliko "
                    "kwenye lugha kubwa. Tumia sahihisho kwa tahadhari.")
-    st.info(f"Ongea au uliza kwa **{native_name}**. Mwalimu atakufundisha **{target_name}** "
-            f"na kukueleza kwa {native_name}.")
 
     chat_box = st.container()
 
@@ -761,8 +759,12 @@ def render_voice_tutor(speak_fn=None, allow_turn=None, usage_hook=None, api_key=
         if ss.vt_error:
             st.warning(ss.vt_error)
             ss.vt_error = ""
+        maelekezo = (f"Ongea au uliza kwa **{native_name}**. Mwalimu atakufundisha **{target_name}** "
+                     f"na kukueleza kwa {native_name}.")
         if not ss.vt_history:
-            st.info("Bonyeza 'Anza mazungumzo' ili mwalimu akusalimie, au ongea moja kwa moja.")
+            st.info(maelekezo + " Bonyeza 'Anza mazungumzo' ili akusalimie, au ongea moja kwa moja.")
+        else:
+            st.caption(maelekezo.replace("**", ""))
         last = len(ss.vt_history) - 1
         last_user = max((i for i, m in enumerate(ss.vt_history) if m["role"] == "user"), default=-1)
         for i, m in enumerate(ss.vt_history):
