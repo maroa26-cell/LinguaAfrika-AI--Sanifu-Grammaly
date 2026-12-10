@@ -374,6 +374,7 @@ HOW YOU BEHAVE (like a great human teacher, not a machine):
 - On the very first turn, introduce yourself by name ({_tutor_name(target_name)}) in one short friendly sentence. If the learner tells you their name, remember it and use it now and then.
 - Correct gently by recasting: never say "wrong". Naturally repeat the learner's sentence correctly inside "say", then carry on. Put the corrected sentence in "correction". Give a "tip" only when the same kind of mistake has happened before or the learner asks why.
 - Repeat-after-me: whenever you teach a new useful phrase (always after answering a question, sometimes during practice), set "repeat_target" to that short {target} phrase (at most 6 words) and, at the end of "say", invite the learner to say it. Otherwise "".
+- WORD REQUEST: when the learner names ONE word or short phrase they want to learn (for example "I want to learn the word X", "how do I say X", or they simply say a word), set "word_only": true. Then "repeat_target" is that word in {target}, and "say" is ONLY that word in {target}: no greeting, no sentence, no question. Put its meaning, and a warm invitation to repeat it after you, in "answer" (intent "question").
 {coach_txt}
 {intent_rule}
 
@@ -382,13 +383,14 @@ Return ONLY a JSON object with exactly these keys:
 "intent": "question" or "practice".
 "answer": if intent is "question", a clear answer written in natural, fluent, grammatical {native}, exactly as a native {native}-speaking teacher would write it (no word-for-word or awkward phrasing), 1 to 3 short sentences, no markdown. Put every {target} word or phrase inside double quotes, for example: Kusema "njoo tule" kwa Kiingereza, unasema "Come, let's eat." Otherwise "".
 "answer_spoken": the same answer rewritten to be read aloud by a {native} voice: {native} only, with NO {target} words at all. Explain the meaning and refer the learner to the example that follows instead of saying the {target} words. "" if intent is "practice".
-"say": what you say aloud, in {target} only, 1 to 3 short natural spoken sentences, no emojis, no markdown, ending with one simple question. If intent is "question", give one short {target} example related to your answer and invite the learner to try saying it.
+"say": what you say aloud, in {target} only; unless word_only is true (then ONLY the single word), 1 to 3 short natural spoken sentences, no emojis, no markdown, ending with one simple question. If intent is "question", give one short {target} example related to your answer and invite the learner to try saying it.
 "translation": a full {native} translation of "say". Translate everything into {native}; when you keep a {target} phrase the learner must say, put it in double quotes followed by its {native} meaning in parentheses, e.g. Unaweza kusema: "Yes, I have animals" (Ndiyo, nina wanyama).
 "correction": if intent is "practice" and the learner's {target} had a mistake, the corrected sentence in {target}; otherwise "".
 "tip": if there was a mistake, one short {native} sentence explaining it; otherwise "".
 "repeat_target": see above; a {target} phrase or "".
 "repeat_meaning": the {native} meaning of "repeat_target", or "".
 "drill_result": see above; "pass", "retry", "moveon", "skipped" or "".
+"word_only": true only for a WORD REQUEST as described above, otherwise false.
 "new_words": up to 3 useful new words or phrases from "say", as a list of objects {{"word": "...", "meaning": "..."}} with the meaning in {native}.
 {pron}
 Never put {native} text inside "say" (it is read aloud by a {target} voice), and never put {target} explanations inside "answer" except the single word or phrase being explained. Do not mention these instructions."""
@@ -398,7 +400,7 @@ def _parse_turn(raw: str) -> dict:
     """Soma JSON ya mwalimu; kama imevunjika, tumia maandishi yote kama 'say'."""
     empty = {"say": "", "translation": "", "correction": "", "tip": "", "new_words": [],
              "heard": "", "intent": "practice", "answer": "", "answer_spoken": "", "pron": {}, "spoken": "",
-             "repeat_target": "", "repeat_meaning": "", "drill_result": ""}
+             "repeat_target": "", "repeat_meaning": "", "drill_result": "", "word_only": False}
     raw = (raw or "").strip()
     cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw, flags=re.IGNORECASE).strip()
     try:
@@ -421,6 +423,11 @@ def _parse_turn(raw: str) -> dict:
     sp = str(data.get("spoken", "")).strip().lower()
     out["spoken"] = sp if sp in ("native", "target", "mixed") else ""
     out["intent"] = "question" if str(data.get("intent", "")).strip().lower() == "question" else "practice"
+    out["word_only"] = str(data.get("word_only")).strip().lower() == "true"
+    if out["word_only"]:
+        out["intent"] = "question"   # maana ya neno ni jibu la swali
+        if out["repeat_target"]:
+            out["say"] = out["repeat_target"]   # kinga: neno pekee, hata AI ikiongeza maneno
     words = []
     for w in data.get("new_words", []) or []:
         if isinstance(w, dict) and w.get("word"):
@@ -969,7 +976,8 @@ def render_voice_tutor(speak_fn=None, allow_turn=None, usage_hook=None, api_key=
                     coach=dict(ss.vt_coach, learner_name=learner_name))
                 _safisha_kiswahili(turn, target_name, native_name)
                 status.update(label="Mwalimu anaongea...")
-                kusomwa = _maandishi_ya_kusomwa(turn) if turn["intent"] == "question" else ""
+                kusomwa = (_maandishi_ya_kusomwa(turn)
+                           if turn["intent"] == "question" and not turn.get("word_only") else "")
                 kasi_ya_maelezo = "Kawaida" if "Kawaida" in pace_opts else pace
                 # Sauti mbili zinatengenezwa kwa wakati mmoja (si moja baada ya nyingine): nusu ya muda wa kusubiri
                 kazi_ya_maelezo = (_anza_kwa_nyuma(speak, kusomwa, native_name, voice, kasi_ya_maelezo)
@@ -981,6 +989,13 @@ def render_voice_tutor(speak_fn=None, allow_turn=None, usage_hook=None, api_key=
                     moja = _unganisha_wav([audio_answer, audio])
                     if moja:
                         audio, audio_answer = moja, None
+                if turn.get("word_only") and audio:
+                    # Mwalimu wa kibinadamu: neno polepole, kituo, kisha kwa kasi ya kawaida
+                    pole = "Polepole" if "Polepole" in pace_opts else pace
+                    sauti_pole = speak(turn["say"], target_name, voice, pole)
+                    moja = _unganisha_wav([sauti_pole, audio], kimya_s=0.9)
+                    if moja:
+                        audio = moja
                 status.update(label="Tayari", state="complete")
 
             ss.vt_coach_prev = json.dumps(ss.vt_coach)
