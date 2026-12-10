@@ -266,7 +266,8 @@ Stay in the scenario's role, but keep teaching.{extra}
 {intent_rule}
 
 Return ONLY a JSON object with exactly these keys:
-{heard}"intent": "question" or "practice".
+{heard}"spoken": the language the learner's last message is mostly in: "native" ({native}), "target" ({target}) or "mixed".
+"intent": "question" or "practice".
 "answer": if intent is "question", a clear answer in {native} only, 1 to 3 short spoken-style sentences, no markdown; otherwise "".
 "say": what you say aloud, in {target} only, 1 to 3 short natural spoken sentences, no emojis, no markdown, ending with one simple question. If intent is "question", give one short {target} example related to your answer and invite the learner to try saying it.
 "translation": a {native} translation of "say".
@@ -280,7 +281,7 @@ Never put {native} text inside "say" (it is read aloud by a {target} voice), and
 def _parse_turn(raw: str) -> dict:
     """Soma JSON ya mwalimu; kama imevunjika, tumia maandishi yote kama 'say'."""
     empty = {"say": "", "translation": "", "correction": "", "tip": "", "new_words": [],
-             "heard": "", "intent": "practice", "answer": "", "pron": {}}
+             "heard": "", "intent": "practice", "answer": "", "pron": {}, "spoken": ""}
     raw = (raw or "").strip()
     cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw, flags=re.IGNORECASE).strip()
     try:
@@ -297,6 +298,8 @@ def _parse_turn(raw: str) -> dict:
     for k in ("say", "translation", "correction", "tip", "heard", "answer"):
         v = data.get(k, "")
         out[k] = v.strip() if isinstance(v, str) else ""
+    sp = str(data.get("spoken", "")).strip().lower()
+    out["spoken"] = sp if sp in ("native", "target", "mixed") else ""
     out["intent"] = "question" if str(data.get("intent", "")).strip().lower() == "question" else "practice"
     words = []
     for w in data.get("new_words", []) or []:
@@ -730,7 +733,8 @@ def render_voice_tutor(speak_fn=None, allow_turn=None, usage_hook=None, api_key=
             if not inp.get("opening"):
                 ss.vt_last_input = inp
                 ss.vt_history.append({"role": "user", "content": user_text, "heard": heard,
-                                      "pron": turn.get("pron") or {}, "intent": turn["intent"]})
+                                      "pron": turn.get("pron") or {}, "intent": turn["intent"],
+                                      "spoken": turn.get("spoken", "")})
             ss.vt_history.append({
                 "role": "assistant",
                 "content": turn["say"],
@@ -771,9 +775,17 @@ def render_voice_tutor(speak_fn=None, allow_turn=None, usage_hook=None, api_key=
             if m["role"] == "user":
                 with st.chat_message("user"):
                     st.write(m["content"])
-                    nia = (f"❓ Swali kwa {native_name}" if m.get("intent") == "question"
-                           else f"🎯 Mazoezi ya {target_name}")
+                    lugha_halisi = {"native": native_name, "target": target_name,
+                                    "mixed": f"{native_name} na {target_name}"}.get(m.get("spoken", ""))
+                    nia = "❓ Swali" if m.get("intent") == "question" else f"🎯 Mazoezi ya {target_name}"
+                    if lugha_halisi:
+                        nia += f" · uliongea {lugha_halisi}"
                     st.caption(nia + (" · nilichosikia kutoka kwenye sauti yako" if m.get("heard") else ""))
+                    if m.get("intent") == "question" and m.get("spoken") == "target":
+                        st.warning(
+                            f"Umeuliza kwa {target_name}, ambayo umeichagua kama lugha unayojifunza. "
+                            f"Kama {target_name} ndiyo lugha unayoielewa, ichague kwenye 'Lugha yako', "
+                            "na uchague lugha unayotaka kujifunza kwenye 'Lugha unayojifunza'.")
                     pr = m.get("pron") or {}
                     if pr.get("score") is not None:
                         st.caption(f"Matamshi: {pr['score']}/100. {pr.get('note', '')}")
