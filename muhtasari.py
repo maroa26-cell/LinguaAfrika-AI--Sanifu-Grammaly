@@ -11,6 +11,9 @@ Kinga zilizomo (maandishi yanaweza kuwa ya kitiba, kisheria au kibiashara):
   - Muhtasari mrefu kuliko maandishi asili unakataliwa.
 Muhtasari HAUTOZWI salio la maneno la mtumiaji.
 
+Maboresho: Kichina/Kijapani vinahesabiwa kwa herufi (2 = neno 1) na kugawanywa kwa herufi; Kihispania na Kijerumani
+kwenye orodha ya tafsiri (tafsiri_fn ya app.py lazima ivielewe); onyo manukuu ya lugha mbadala yakichukuliwa.
+
 Video ya YouTube: mtumiaji anaweza kuweka kiungo/msimbo wa video, matini (manukuu) yanachukuliwa kupitia
 youtube_matini.py, kisha yanafanyiwa muhtasari (hata kwa lugha tofauti) au kutafsiriwa kupitia tafsiri_fn
 (ambayo app.py inaiunganisha na salio la maneno). Video ndefu hufanyiwa muhtasari kwa vipande.
@@ -53,7 +56,7 @@ LUGHA_YA_MATOKEO = ["Sawa na maandishi", "Kiswahili", "Kiingereza (English)"]
 LUGHA_ZA_TAFSIRI = [
     "Kiswahili", "Kiingereza (English)", "Kifaransa", "Kiarabu", "Kichina (Mandarin)",
     "Kireno (Portugu\u00eas)", "Kizulu (isiZulu)", "Setswana (Botswana)", "Kinyarwanda",
-    "Kiganda (Luganda)", "Lingala", "Kichewa",
+    "Kiganda (Luganda)", "Lingala", "Kichewa", "Kihispania", "Kijerumani",
 ]
 MANENO_YA_KIPANDE = 1500     # video ndefu: maneno kwa kila kipande cha muhtasari
 UPEO_WA_VIPANDE = 8          # video ndefu sana: vipande vya kwanza tu (karibu maneno 12,000)
@@ -64,10 +67,17 @@ _KANUNI_ZA_KISWAHILI = (
 )
 
 _NAMBA = re.compile(r"\d+(?:[.,]\d+)*")
+_CJK = re.compile(r"[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff]")   # Kichina, Kijapani (hazina nafasi kati ya maneno)
 
 
 def _hesabu_maneno(t):
-    return len(str(t or "").split())
+    """Maneno kwa nafasi. Herufi za Kichina/Kijapani zinahesabiwa 2 = neno 1, ili malengo ya urefu,
+    kiwango cha chini (MANENO_CHINI) na vipande vifanye kazi sawa kwa lugha zote."""
+    t = str(t or "")
+    cjk = len(_CJK.findall(t))
+    if not cjk:
+        return len(t.split())
+    return len(_CJK.sub(" ", t).split()) + (cjk + 1) // 2
 
 
 def _namba_za(t):
@@ -112,7 +122,7 @@ def fanya_muhtasari(maandishi, urefu="Wastani (aya moja)", muundo="Aya",
         "- Use ONLY information that is in the text. Never add facts, opinions, advice or numbers.\n"
         "- Keep names, numbers, dates, units, dosages and quoted words exact.\n"
         "- Keep the main points, conclusions, and any warnings or instructions.\n"
-        f"- Length: about {lengo} words and never more than {ukomo} words. Be selective: "
+        f"- Length: about {lengo} words and never more than {ukomo} words (count Chinese or Japanese at about 2 characters per word). Be selective: "
         "drop examples and minor details, and keep only the most important points.\n"
         f"- Format: {sheria_ya_muundo}\n"
         f"- Write the summary in {kwa_lugha}.{ziada}\n"
@@ -169,8 +179,22 @@ def fanya_muhtasari(maandishi, urefu="Wastani (aya moja)", muundo="Aya",
 
 def gawa_kwa_maneno(maandishi, maneno_kwa_kipande):
     """Gawa matini katika vipande vya idadi ileile ya maneno (manukuu ya YouTube mara nyingi hayana alama za uandishi)."""
-    m = str(maandishi or "").split()
-    return [" ".join(m[i:i + maneno_kwa_kipande]) for i in range(0, len(m), maneno_kwa_kipande)]
+    t = str(maandishi or "").strip()
+    m = t.split()
+    if len(_CJK.findall(t)) <= len(m):
+        return [" ".join(m[i:i + maneno_kwa_kipande]) for i in range(0, len(m), maneno_kwa_kipande)]
+    # Kichina/Kijapani: hakuna nafasi, kwa hiyo gawa kwa herufi (2 = neno 1), ukikata mwisho wa sentensi
+    ukubwa = maneno_kwa_kipande * 2
+    vipande = []
+    while len(t) > ukubwa:
+        dirisha = t[:ukubwa]
+        kata = max(dirisha.rfind(x) for x in "\u3002\uff01\uff1f!?.")
+        kata = kata + 1 if kata > ukubwa // 2 else ukubwa
+        vipande.append(t[:kata].strip())
+        t = t[kata:].strip()
+    if t:
+        vipande.append(t)
+    return vipande
 
 
 def fanya_muhtasari_refu(maandishi, urefu="Wastani (aya moja)", muundo="Aya",
@@ -244,6 +268,12 @@ def _sehemu_ya_youtube(tafsiri_fn=None, piga_ai=None, piga_ai_kina=None):
             st.caption(f"Lugha: {r['lugha_jina'] or r['lugha_msimbo']} • Manukuu {aina} • Maneno {r['maneno']}")
             if len(r["lugha_zilizopo"]) > 1:
                 st.caption("Lugha zilizopo: " + ", ".join(r["lugha_zilizopo"][:8]))
+            _msimbo = (r.get("lugha_msimbo") or "").split("-")[0].lower()
+            if _msimbo and _msimbo not in youtube_matini.LUGHA_ZINAZOPENDELEWA:
+                _zilizopendelewa = " au ".join(youtube_matini.jina_la_lugha(c)
+                                                for c in youtube_matini.LUGHA_ZINAZOPENDELEWA)
+                st.info(f"Manukuu ya {_zilizopendelewa} hayakupatikana, kwa hiyo yamechukuliwa ya "
+                        f"{r['lugha_jina'] or r['lugha_msimbo']}. Chagua \"Lugha ya muhtasari\" unayotaka hapa chini.")
         else:
             st.warning(r["kosa"])
 
@@ -258,7 +288,7 @@ def _sehemu_ya_youtube(tafsiri_fn=None, piga_ai=None, piga_ai_kina=None):
             c1, c2 = st.columns(2)
             kutoka = c1.selectbox("Kutoka lugha:", LUGHA_ZA_TAFSIRI, index=kutoka_awali, key="muh_yt_tr_kutoka")
             kwenda = c2.selectbox("Kwenda lugha:", LUGHA_ZA_TAFSIRI, index=0, key="muh_yt_tr_kwenda")
-            st.caption(f"Matini yana maneno {len(matini.split())}. Tafsiri hutoza salio lako la maneno "
+            st.caption(f"Matini yana maneno {_hesabu_maneno(matini)}. Tafsiri hutoza salio lako la maneno "
                        "(Muhtasari hautozwi).")
             h = _hash(matini, kutoka, kwenda)
             if st.button("\U0001F30D Tafsiri matini", key="muh_yt_tr_kitufe"):
