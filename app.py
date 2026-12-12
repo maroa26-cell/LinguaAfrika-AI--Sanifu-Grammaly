@@ -1,7 +1,7 @@
-
 import streamlit as str_platform
 import os
 import time
+import itertools
 import io
 import wave
 import numpy as np
@@ -217,19 +217,61 @@ def _kiungo_cha_api_cha_github(url):
     return f"https://api.github.com/repos/{owner}/{repo}/contents/{path}", ref
 
 
-def pakia_kamusi_csv():
-    try:
-        return _pakia_kamusi_iliyofanikiwa(), None
-    except RuntimeError as e:
-        return pd.DataFrame(columns=KAMUSI_SAFU), str(e)
+try:
+    KAMUSI_TTL_S = max(60, int(str(_secret("KAMUSI_TTL_S") or "1800").strip()))   # kamusi mpya inaonekana baada ya muda huu
+except ValueError:
+    KAMUSI_TTL_S = 1800
+KAMUSI_SUBIRI_BAADA_YA_KOSA_S = 60   # kamusi ikishindwa kupakiwa, usijaribu tena kila utafutaji (kila jaribio linaweza kuchukua sekunde 10)
+_KAMUSI_KOSA = {"wakati": 0.0, "ujumbe": None}
 
 
-@str_platform.cache_data(ttl=600, show_spinner=False)
-def _pakia_kamusi_iliyofanikiwa():
+class _KielelezoChaKamusi:
+    """Kamusi iliyopakiwa mara moja pamoja na faharasa: maneno yaliyosafishwa yanahesabiwa mara moja tu
+    (si kila utafutaji), na neno kamili linapatikana papo hapo."""
+
+    def __init__(self, df):
+        self.df = df
+        self.istilahi = [str(s).strip().lower() for s in df["swahili_term"]]
+        self.kamili = {}
+        for i, s in enumerate(self.istilahi):
+            self.kamili.setdefault(s, []).append(i)
+
+    def tafuta(self, neno, kikomo=20):
+        """Kamili kwanza, kisha yenye sehemu ya neno; mpangilio wa faili; kikomo cha matokeo."""
+        q = str(neno).strip().lower()
+        nafasi = self.kamili.get(q, [])[:kikomo]
+        if len(nafasi) < kikomo:
+            sehemu = (i for i, s in enumerate(self.istilahi) if q in s and s != q)
+            nafasi = nafasi + list(itertools.islice(sehemu, kikomo - len(nafasi)))
+        return self.df.iloc[nafasi]
+
+
+@str_platform.cache_resource(ttl=KAMUSI_TTL_S, show_spinner=False)
+def _kielelezo_cha_kamusi():
     df, kosa = _soma_kamusi_csv()
     if kosa:
-        raise RuntimeError(kosa)
-    return df
+        raise RuntimeError(kosa)   # makosa hayahifadhiwi kwenye cache
+    return _KielelezoChaKamusi(df)
+
+
+def _pata_kielelezo():
+    """(kielelezo, None) au (None, kosa). Baada ya kosa, jibu la kosa linarudiwa kwa sekunde chache bila kupiga mtandao."""
+    if _KAMUSI_KOSA["ujumbe"] and time.monotonic() - _KAMUSI_KOSA["wakati"] < KAMUSI_SUBIRI_BAADA_YA_KOSA_S:
+        return None, _KAMUSI_KOSA["ujumbe"]
+    try:
+        k = _kielelezo_cha_kamusi()
+    except RuntimeError as e:
+        _KAMUSI_KOSA.update(wakati=time.monotonic(), ujumbe=str(e))
+        return None, str(e)
+    _KAMUSI_KOSA["ujumbe"] = None
+    return k, None
+
+
+def pakia_kamusi_csv():
+    k, kosa = _pata_kielelezo()
+    if kosa:
+        return pd.DataFrame(columns=KAMUSI_SAFU), kosa
+    return k.df, None   # ni DataFrame ile ile (si nakala): isibadilishwe
 
 
 def _soma_kamusi_csv():
@@ -246,9 +288,9 @@ def _soma_kamusi_csv():
             if api:
                 vichwa.update({"Accept": "application/vnd.github.raw+json",
                                "X-GitHub-Api-Version": "2022-11-28"})
-                r = requests.get(api[0], params={"ref": api[1]}, headers=vichwa, timeout=20)
+                r = requests.get(api[0], params={"ref": api[1]}, headers=vichwa, timeout=10)
             else:
-                r = requests.get(chanzo, headers=vichwa, timeout=20)
+                r = requests.get(chanzo, headers=vichwa, timeout=10)
             if r.status_code != 200:
                 print(f"[kamusi] GitHub ilijibu {r.status_code}: {r.text[:200]}")
                 return tupu, f"read_error:HTTP_{r.status_code}"
@@ -281,14 +323,17 @@ def _pata_kamusi_set():
 
 
 def tafuta_kwenye_kamusi_csv(neno, kikomo=20):
-    df, kosa = pakia_kamusi_csv()
+    k, kosa = _pata_kielelezo()
     if kosa:
         return None, kosa
-    q = str(neno).strip().lower()
-    istilahi = df["swahili_term"].str.lower().str.strip()
-    kamili = df[istilahi == q]
-    sehemu = df[istilahi.str.contains(q, regex=False) & (istilahi != q)]
-    return pd.concat([kamili, sehemu]).head(kikomo), None
+    return k.tafuta(neno, kikomo), None
+
+
+@str_platform.cache_data(ttl=3600, max_entries=500, show_spinner=False)
+def _jibu_la_kamusi(neno, _ubongo, _database):
+    """Neno lisilo kwenye CSV: kamusi ya ndani kisha AI (sekunde kadhaa). Neno lilelile halitafutwi tena kwa saa 1.
+    Makosa hayahifadhiwi."""
+    return _ubongo.chakata_kamusi_kuu(neno, _database)
 
 
 def onyesha_matokeo_ya_kamusi(matokeo):
@@ -882,7 +927,7 @@ elif "kamusi" in chaguo_menyu:
                     str_platform.warning(tr("dict_not_found"))
                 with str_platform.spinner(tr("searching")):
                     try:
-                        res = ubongo.chakata_kamusi_kuu(msamiati, database)
+                        res = _jibu_la_kamusi(" ".join(msamiati.split()), ubongo, database)
                     except Exception as e:
                         res = None
                         onyesha_hitilafu("kutafuta kwenye kamusi", e)
