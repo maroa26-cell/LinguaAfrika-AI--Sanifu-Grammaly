@@ -171,6 +171,11 @@ GEMINI_TIMEOUT_S = 25.0          # maandishi (tafsiri, uhariri, JSON)
 GEMINI_SAUTI_TIMEOUT_S = 90.0    # sauti (imla ya sauti ndefu na TTS huchukua muda zaidi)
 GEMINI_MTEJA_TIMEOUT_MS = 60_000  # kikomo cha juu cha mteja; HttpOptions inapima MILISEKUNDE
 
+# v2.12: maombi ya haraka (mf. kamusi): fikra ndogo na muda mfupi wa kusubiri kabla ya mtoa huduma anayefuata.
+# Awali mnyororo ungeweza kusubiri 25 + 60 + 60 sekunde kabla ya kushindwa.
+HARAKA_GEMINI_TIMEOUT_S = 12.0
+HARAKA_OAI_TIMEOUT_S = 20
+
 
 def _ni_kosa_la_ombi(e) -> bool:
     """Kosa la 4xx (ombi limekataliwa: INVALID_ARGUMENT, NOT_FOUND, PERMISSION_DENIED); 429 si mojawapo."""
@@ -178,6 +183,19 @@ def _ni_kosa_la_ombi(e) -> bool:
     if "429" in maandishi or "RESOURCE_EXHAUSTED" in maandishi:
         return False
     return any(k in maandishi for k in ("400", "INVALID_ARGUMENT", "404", "NOT_FOUND", "403", "PERMISSION_DENIED"))
+
+
+def _fikra_ya_haraka(modeli: Optional[str]):
+    """ThinkingConfig ya fikra ndogo kwa majibu mafupi; None kama modeli haiwezi kupunguza fikra (mf. 2.5 Pro)."""
+    try:
+        m = (modeli or "").lower()
+        if "2.5-flash" in m:
+            return types.ThinkingConfig(thinking_budget=0)
+        if "2.5" in m:
+            return None
+        return types.ThinkingConfig(thinking_level="low")
+    except Exception:
+        return None
 
 
 def _config_ya_gemini(timeout_s: Optional[float] = None, **kwargs):
@@ -596,6 +614,9 @@ def _mime_ya_gemini(jina, aina):
 
 
 class CerebralCortex:
+    # v2.12: modeli ikikataa thinking_config, tunaacha kuituma (mchakato mzima)
+    _fikra_haikubaliki = False
+
     # v2.11: Gemini TTS ikikataa ombi (4xx, kama 400 speechConfig au 404 modeli), inapumzishwa kwa muda huu
     # ili kila sauti iende moja kwa moja kwenye akiba badala ya kusubiri majaribio mawili yanayoshindwa.
     _gemini_tts_pumziko_hadi = 0.0
@@ -654,7 +675,7 @@ class CerebralCortex:
         self.kanuni = KanuniZaSarufiKiswahili()
 
     def _piga_gemini(self, mfumo: str, mtumiaji: str, temperature: float = 0.2, json_mode: bool = False,
-                     modeli: Optional[str] = None) -> Optional[str]:
+                     modeli: Optional[str] = None, haraka: bool = False) -> Optional[str]:
         """Hujaribu kutumia Gemini kwanza. Ikishindwa, inarudisha None ili mtoa huduma anayefuata achukue nafasi.
 
         v2.3: timeout (GEMINI_TIMEOUT_S) inawekwa kupitia http_options ndani ya _config_ya_gemini(),
@@ -671,18 +692,34 @@ class CerebralCortex:
             if json_mode:
                 config_kwargs["response_mime_type"] = "application/json"
 
-            jibu = self.gemini_client.models.generate_content(
-                model=modeli or self.gemini_modeli,
-                contents=mtumiaji,
-                config=_config_ya_gemini(GEMINI_TIMEOUT_S, **config_kwargs),
-            )
-            _rekodi_gemini(jibu, modeli or self.gemini_modeli, self.gemini_modeli)   # v2.7
+            jina_la_modeli = modeli or self.gemini_modeli
+            muda = HARAKA_GEMINI_TIMEOUT_S if haraka else GEMINI_TIMEOUT_S
+            fikra = _fikra_ya_haraka(jina_la_modeli) if haraka and not CerebralCortex._fikra_haikubaliki else None
+            if fikra is not None:
+                config_kwargs["thinking_config"] = fikra
+
+            def ombi():
+                return self.gemini_client.models.generate_content(
+                    model=jina_la_modeli, contents=mtumiaji,
+                    config=_config_ya_gemini(muda, **config_kwargs))
+            try:
+                jibu = ombi()
+            except Exception as e_fikra:
+                # Modeli imekataa fikra ndogo: rudia bila hiyo mara moja, kisha usiitume tena
+                if fikra is not None and "think" in str(e_fikra).lower():
+                    CerebralCortex._fikra_haikubaliki = True
+                    config_kwargs.pop("thinking_config", None)
+                    jibu = ombi()
+                else:
+                    raise
+            _rekodi_gemini(jibu, jina_la_modeli, self.gemini_modeli)   # v2.7
             return jibu.text
         except Exception as e:
             logger.warning("_piga_gemini imeshindwa: %s: %s", type(e).__name__, str(e)[:120])
             return None  # Rudi kwenye mtoa huduma anayefuata
 
-    def _piga_oai(self, mteja, modeli: str, ujumbe: list, temperature: float, json_mode: bool = False) -> str:
+    def _piga_oai(self, mteja, modeli: str, ujumbe: list, temperature: float, json_mode: bool = False,
+                  muda_s: int = 60) -> str:
         """Hupiga API inayoendana na OpenAI (OpenAI yenyewe au Groq). Hujaribu tena bila parameta zisizoungwa mkono."""
         if json_mode:
             rf = {"response_format": {"type": "json_object"}}
@@ -691,7 +728,7 @@ class CerebralCortex:
             majaribio = [{"temperature": temperature}, {}]
         for n, kw in enumerate(majaribio):
             try:
-                j = mteja.chat.completions.create(model=modeli, messages=ujumbe, timeout=60, **kw)
+                j = mteja.chat.completions.create(model=modeli, messages=ujumbe, timeout=muda_s, **kw)
                 _rekodi_oai(j, "groq" if mteja is getattr(self, "groq_client", None) else "openai")   # v2.7
                 return j.choices[0].message.content
             except Exception as e:
@@ -699,36 +736,42 @@ class CerebralCortex:
                     continue
                 raise
 
-    def _piga_groq(self, ujumbe: list, temperature: float, json_mode: bool = False) -> Optional[str]:
+    def _piga_groq(self, ujumbe: list, temperature: float, json_mode: bool = False,
+                   muda_s: int = 60) -> Optional[str]:
         """Hujaribu Groq. Ikishindwa (mfano limit imeisha), inarudisha None ili OpenAI ichukue nafasi."""
         if not self.groq_client:
             return None
         try:
-            jibu = self._piga_oai(self.groq_client, self.groq_modeli, ujumbe, temperature, json_mode)
+            jibu = self._piga_oai(self.groq_client, self.groq_modeli, ujumbe, temperature, json_mode, muda_s)
             return jibu if jibu and jibu.strip() else None
         except Exception as e:
             logger.warning("_piga_groq imeshindwa: %s: %s", type(e).__name__, str(e)[:120])
             return None
 
-    def _piga_mnyororo(self, ujumbe: list, temperature: float, json_mode: bool = False) -> str:
-        """Mnyororo wa AI: 1. Gemini -> 2. Groq -> 3. OpenAI."""
+    def _piga_mnyororo(self, ujumbe: list, temperature: float, json_mode: bool = False,
+                       haraka: bool = False) -> str:
+        """Mnyororo wa AI: 1. Gemini -> 2. Groq -> 3. OpenAI.
+        haraka=True: fikra ndogo kwa Gemini na muda mfupi wa kusubiri kwa kila mtoa huduma."""
+        # 'haraka' inatumwa tu inapowashwa, ili nakala za majaribio zisizoijua zisivunjike
+        ziada = {"haraka": True} if haraka else {}
+        muda_oai = HARAKA_OAI_TIMEOUT_S if haraka else 60
         mfumo = "\n".join(m["content"] for m in ujumbe if m["role"] == "system")
         mtumiaji = "\n".join(m["content"] for m in ujumbe if m["role"] == "user")
 
         # Hatua ya 1: Gemini kwanza
-        jibu = self._piga_gemini(mfumo, mtumiaji, temperature=temperature, json_mode=json_mode)
+        jibu = self._piga_gemini(mfumo, mtumiaji, temperature=temperature, json_mode=json_mode, **ziada)
         if jibu:
             return jibu
 
         # Hatua ya 2: Groq
-        jibu = self._piga_groq(ujumbe, temperature, json_mode)
+        jibu = self._piga_groq(ujumbe, temperature, json_mode, muda_oai)
         if jibu:
             return jibu
 
         # Hatua ya 3: OpenAI kama chaguo la mwisho
         if not self.openai_client:
             raise RuntimeError("Gemini na Groq zimeshindwa, na hakuna ufunguo wa OpenAI wa akiba.")
-        return self._piga_oai(self.openai_client, self.openai_modeli, ujumbe, temperature, json_mode)
+        return self._piga_oai(self.openai_client, self.openai_modeli, ujumbe, temperature, json_mode, muda_oai)
 
     def piga_json(self, mfumo: str, mtumiaji: str) -> str:
         ujumbe = [{"role": "system", "content": mfumo}, {"role": "user", "content": mtumiaji}]
@@ -744,7 +787,9 @@ class CerebralCortex:
             raise RuntimeError("Gemini Pro imeshindwa")
         return jibu
 
-    def _jibu(self, ujumbe: list, temperature: float) -> str:
+    def _jibu(self, ujumbe: list, temperature: float, haraka: bool = False) -> str:
+        if haraka:
+            return self._piga_mnyororo(ujumbe, temperature, json_mode=False, haraka=True)
         return self._piga_mnyororo(ujumbe, temperature, json_mode=False)
 
     def chakata_sarufi_pro(self, maandishi: str) -> str:
@@ -937,11 +982,12 @@ class CerebralCortex:
             pass
         yaliyomo = self._jibu([
             {"role": "system", "content": (
-                "Wewe ni mhariri wa kamusi ya Kiswahili. Toa maana, visawe na mifano ya matumizi ya neno la "
-                "Kiswahili lililotolewa. Jibu kwa Kiswahili. Kama huna uhakika na neno, sema wazi badala ya kubuni."
+                "Wewe ni mhariri wa kamusi ya Kiswahili. Toa maana (hadi tatu), visawe (hadi vitatu) na mifano miwili "
+                "mifupi ya matumizi ya neno la Kiswahili lililotolewa. Jibu kwa Kiswahili, kwa ufupi, bila utangulizi "
+                "wala hitimisho. Kama huna uhakika na neno, sema wazi badala ya kubuni."
             )},
             {"role": "user", "content": neno.strip()},
-        ], 0.2)
+        ], 0.2, haraka=True)
         return f"\u2728 Pendekezo la AI (halijahakikiwa):\n\n{yaliyomo}"
 
     def zalisha_dataset_ya_kuuza(self, maandishi_chanzo: str, chanzo: str = "Kiingereza", lengo: str = "Kiswahili", muktadha: str = "Kawaida") -> Optional[Dict[str, Any]]:
