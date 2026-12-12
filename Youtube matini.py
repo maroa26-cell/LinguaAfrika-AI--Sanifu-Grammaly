@@ -250,7 +250,8 @@ def pata_matini(kiungo, lugha=LUGHA_ZINAZOPENDELEWA, proxy_url=None, muda_s=MUDA
                            na `lugha` ulizopendelea kama hazikupatikana, kwa hiyo UI iseme lugha halisi
         lugha_jina         jina la lugha hiyo kwa Kiswahili
         ni_ya_kiotomatiki  True kama manukuu yametengenezwa na YouTube (yanaweza kuwa na makosa zaidi)
-        lugha_zilizopo     orodha ya {"msimbo", "jina", "ni_ya_kiotomatiki"} ya manukuu yote ya video
+        lugha_zilizopo     orodha ya MAANDISHI, mf. ["Kiswahili", "Kiingereza (English) (kiotomatiki)"]
+                           (muhtasari.py inaiunganisha kwa ", ".join)
         maneno             idadi ya maneno (herufi kwa Kichina/Kijapani)
         kosa               ujumbe wa kosa kwa mtumiaji (None kama ok)
         aina_ya_kosa       "kiungo" | "hakuna_manukuu" | "video" | "imezuiwa" | "mtandao" | "maktaba" | "nyingine"
@@ -277,9 +278,7 @@ def pata_matini(kiungo, lugha=LUGHA_ZINAZOPENDELEWA, proxy_url=None, muda_s=MUDA
         chaguo = _chagua(orodha, lugha)
         vipande = chaguo.fetch()
         matini = safisha_matini([_maandishi_ya_kipande(s) for s in vipande])
-        zilizopo = [{"msimbo": getattr(t, "language_code", "") or "",
-                     "jina": jina_la_lugha(getattr(t, "language_code", "")),
-                     "ni_ya_kiotomatiki": bool(getattr(t, "is_generated", False))}
+        zilizopo = [jina_la_lugha(getattr(t, "language_code", "")) + (" (kiotomatiki)" if getattr(t, "is_generated", False) else "")
                     for t in orodha]
     except Exception as e:  # noqa: BLE001 - kila kosa linageuzwa kuwa ujumbe wa mtumiaji
         r = _tafsiri_kosa(e)
