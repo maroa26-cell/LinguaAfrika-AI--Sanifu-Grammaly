@@ -402,7 +402,7 @@ elif gate == "premium_member_suite":
     with cp1:
         str_platform.markdown(
             f"<div style='border:1px solid #3B82F6; padding:20px; border-radius:12px;'>"
-            f"<h3>\U0001F48E LINGUAL AFRICA PREMIUM SUITE</h3><h1>{s_symbol} {amt:,.2f}</h1></div>",
+            f"<h3>\U0001F48E LINGUAL AFRICA PREMIUM</h3><h1>{s_symbol} {amt:,.2f}</h1></div>",
             unsafe_allow_html=True,
         )
         # Create Pesapal order only after the customer clicks the payment button,
