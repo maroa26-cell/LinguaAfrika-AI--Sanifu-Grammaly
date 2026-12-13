@@ -19,9 +19,11 @@ youtube_matini.py, kisha yanafanyiwa muhtasari (hata kwa lugha tofauti) au kutaf
 (ambayo app.py inaiunganisha na salio la maneno). Video ndefu hufanyiwa muhtasari kwa vipande.
 """
 
+import contextvars
 import hashlib
 import json
 import re
+from concurrent.futures import ThreadPoolExecutor
 from collections import Counter
 
 import streamlit as st
@@ -197,6 +199,33 @@ def gawa_kwa_maneno(maandishi, maneno_kwa_kipande):
     return vipande
 
 
+MUHTASARI_WAFANYAKAZI = 4   # vipande vingapi vinafupishwa kwa wakati mmoja (kikomo cha mizigo kwa API)
+
+
+def _endesha_sambamba(kazi, vitu, wafanyakazi=MUHTASARI_WAFANYAKAZI):
+    """[kazi(v) for v in vitu], lakini kwa nyuzi kadhaa; mpangilio wa matokeo unabaki ule ule.
+    Kila kazi inaendeshwa ndani ya nakala ya contextvars ya mpigaji (kwa hiyo kupima_matumizi() la
+    cerebral_cortex bado linahesabu tokeni) na, ikiwezekana, ndani ya muktadha wa script ya Streamlit."""
+    vitu = list(vitu)
+    if len(vitu) <= 1 or wafanyakazi <= 1:
+        return [kazi(v) for v in vitu]
+    try:
+        from streamlit.runtime.scriptrunner import add_script_run_ctx, get_script_run_ctx
+        sctx = get_script_run_ctx()
+    except Exception:
+        add_script_run_ctx, sctx = None, None
+    nakala = [contextvars.copy_context() for _ in vitu]   # lazima zichukuliwe kwenye thread ya mpigaji
+
+    def endesha(i):
+        if add_script_run_ctx is not None and sctx is not None:
+            import threading
+            add_script_run_ctx(threading.current_thread(), sctx)
+        return nakala[i].run(kazi, vitu[i])
+
+    with ThreadPoolExecutor(max_workers=min(wafanyakazi, len(vitu))) as dimbwi:
+        return list(dimbwi.map(endesha, range(len(vitu))))
+
+
 def fanya_muhtasari_refu(maandishi, urefu="Wastani (aya moja)", muundo="Aya",
                          lugha="Sawa na maandishi", piga_ai=None, piga_ai_kina=None):
     """
@@ -214,8 +243,10 @@ def fanya_muhtasari_refu(maandishi, urefu="Wastani (aya moja)", muundo="Aya",
         vipande = vipande[:UPEO_WA_VIPANDE]
 
     muhtasari_za_vipande, zilizoshindwa = [], 0
-    for kipande in vipande:
-        r = fanya_muhtasari(kipande, "Kina (maelezo marefu)", "Aya", lugha, piga_ai, piga_ai_kina)
+    majibu = _endesha_sambamba(
+        lambda kipande: fanya_muhtasari(kipande, "Kina (maelezo marefu)", "Aya", lugha, piga_ai, piga_ai_kina),
+        vipande)
+    for r in majibu:
         if r["ok"]:
             muhtasari_za_vipande.append(r["muhtasari"])
             onyo.extend(o for o in r["onyo"] if o not in onyo)
@@ -247,6 +278,33 @@ def _siri(jina):
         return None
 
 
+class _MatiniHayakupatikana(Exception):
+    """Ndani ya cache tu: makosa yanatupwa ili yasihifadhiwe, kisha yanageuzwa kuwa ripoti ileile."""
+    def __init__(self, ripoti):
+        super().__init__("matini hayakupatikana")
+        self.ripoti = ripoti
+
+
+@st.cache_data(ttl=3600, max_entries=200, show_spinner=False)
+def _matini_yaliyohifadhiwa(video_id, _proxy_url):
+    """Video ileile haiombwi tena YouTube kwa saa 1 (maombi ya kurudia ndiyo chanzo kikuu cha kuzuiwa).
+    Mafanikio pekee ndiyo yanahifadhiwa; proxy_url haiingii kwenye ufunguo wa cache."""
+    r = youtube_matini.pata_matini(video_id, proxy_url=_proxy_url)
+    if not r["ok"]:
+        raise _MatiniHayakupatikana(r)
+    return r
+
+
+def _pata_matini_na_cache(kiungo, proxy_url=None):
+    vid = youtube_matini.toa_video_id(kiungo)
+    if not vid:
+        return youtube_matini.pata_matini(kiungo, proxy_url=proxy_url)   # kosa la kiungo, bila cache
+    try:
+        return _matini_yaliyohifadhiwa(vid, proxy_url)
+    except _MatiniHayakupatikana as e:
+        return e.ripoti
+
+
 def _sehemu_ya_youtube(tafsiri_fn=None, piga_ai=None, piga_ai_kina=None):
     """
     Kiungo cha YouTube -> matini. Matini yanaweza pia kubandikwa mwenyewe (YouTube inapozuia seva).
@@ -256,7 +314,7 @@ def _sehemu_ya_youtube(tafsiri_fn=None, piga_ai=None, piga_ai_kina=None):
                            placeholder="https://www.youtube.com/watch?v=XXXXXXXXXXX")
     if st.button("▶ Pata matini ya video", key="muh_yt_pata"):
         with st.spinner("Inachukua matini ya video..."):
-            r = youtube_matini.pata_matini(kiungo, proxy_url=_siri("YOUTUBE_PROXY_URL"))
+            r = _pata_matini_na_cache(kiungo, proxy_url=_siri("YOUTUBE_PROXY_URL"))
         st.session_state["muh_yt_ripoti"] = r
         if r["ok"]:
             st.session_state["muh_yt_maandishi"] = r["matini"]   # kabla ya kisanduku kuundwa kwenye ombi hili
