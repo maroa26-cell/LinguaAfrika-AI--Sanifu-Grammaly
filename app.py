@@ -1,6 +1,7 @@
 import streamlit as str_platform
 import os
 import time
+import difflib
 import itertools
 import io
 import wave
@@ -162,12 +163,14 @@ def gawa_wav_vipande(data, sekunde=300):
         return [data]
 
 
-def onyesha_jibu(res, border_color="#10B981", bg="rgba(16,185,129,0.1)"):
+def _jibu_html(res, border_color="#10B981", bg="rgba(16,185,129,0.1)"):
     salama = html.escape(str(res or ""))
-    str_platform.markdown(
-        f"<div style='background:{bg}; border:1px solid {border_color}; padding:20px; "
-        f"border-radius:10px; margin-top:15px; white-space:pre-wrap;'>{salama}</div>",
-        unsafe_allow_html=True)
+    return (f"<div style='background:{bg}; border:1px solid {border_color}; padding:20px; "
+            f"border-radius:10px; margin-top:15px; white-space:pre-wrap;'>{salama}</div>")
+
+
+def onyesha_jibu(res, border_color="#10B981", bg="rgba(16,185,129,0.1)"):
+    str_platform.markdown(_jibu_html(res, border_color, bg), unsafe_allow_html=True)
 
 
 def _ai_debug_imewashwa():
@@ -235,15 +238,48 @@ class _KielelezoChaKamusi:
         self.kamili = {}
         for i, s in enumerate(self.istilahi):
             self.kamili.setdefault(s, []).append(i)
+        self.kiingereza = [str(s).strip().lower() for s in df["english_term"]]
+        self.kamili_en = {}
+        for i, s in enumerate(self.kiingereza):
+            self.kamili_en.setdefault(s, []).append(i)
+        # Kwa mapendekezo ya tahajia: maneno ya kipekee yaliyopangwa kwa (herufi ya kwanza, urefu)
+        self.asili = {}
+        self.kwa_herufi_na_urefu = {}
+        for s, neno in zip(self.istilahi, df["swahili_term"]):
+            if s and s not in self.asili:
+                self.asili[s] = str(neno).strip()
+                self.kwa_herufi_na_urefu.setdefault((s[:1], len(s)), []).append(s)
+
+    @staticmethod
+    def _nafasi(orodha, kamili, q, kikomo):
+        nafasi = kamili.get(q, [])[:kikomo]
+        if len(nafasi) < kikomo:
+            sehemu = (i for i, s in enumerate(orodha) if q in s and s != q)
+            nafasi = nafasi + list(itertools.islice(sehemu, kikomo - len(nafasi)))
+        return nafasi
 
     def tafuta(self, neno, kikomo=20):
         """Kamili kwanza, kisha yenye sehemu ya neno; mpangilio wa faili; kikomo cha matokeo."""
         q = str(neno).strip().lower()
-        nafasi = self.kamili.get(q, [])[:kikomo]
-        if len(nafasi) < kikomo:
-            sehemu = (i for i, s in enumerate(self.istilahi) if q in s and s != q)
-            nafasi = nafasi + list(itertools.islice(sehemu, kikomo - len(nafasi)))
-        return self.df.iloc[nafasi]
+        return self.df.iloc[self._nafasi(self.istilahi, self.kamili, q, kikomo)]
+
+    def tafuta_kiingereza(self, neno, kikomo=20):
+        """Sawa na tafuta(), lakini kwenye safu ya english_term."""
+        q = str(neno).strip().lower()
+        if not q:
+            return self.df.iloc[[]]
+        return self.df.iloc[self._nafasi(self.kiingereza, self.kamili_en, q, kikomo)]
+
+    def pendekeza(self, neno, idadi=3, kiwango=0.75):
+        """Maneno yanayofanana na neno lililoandikwa kimakosa (mf. 'kitbu' -> 'kitabu'). Hulinganisha tu maneno
+        yanayoanza na herufi ileile na yenye urefu wa ±1, ili iwe haraka hata kwa kamusi kubwa."""
+        q = str(neno).strip().lower()
+        if len(q) < 3 or q in self.kamili:
+            return []
+        wagombea = []
+        for urefu in (len(q) - 1, len(q), len(q) + 1):
+            wagombea += self.kwa_herufi_na_urefu.get((q[:1], urefu), [])
+        return [self.asili[w] for w in difflib.get_close_matches(q, wagombea, n=idadi, cutoff=kiwango)]
 
 
 @str_platform.cache_resource(ttl=KAMUSI_TTL_S, show_spinner=False)
@@ -329,11 +365,136 @@ def tafuta_kwenye_kamusi_csv(neno, kikomo=20):
     return k.tafuta(neno, kikomo), None
 
 
-@str_platform.cache_data(ttl=3600, max_entries=500, show_spinner=False)
-def _jibu_la_kamusi(neno, _ubongo, _database):
-    """Neno lisilo kwenye CSV: kamusi ya ndani kisha AI (sekunde kadhaa). Neno lilelile halitafutwi tena kwa saa 1.
-    Makosa hayahifadhiwi."""
-    return _ubongo.chakata_kamusi_kuu(neno, _database)
+def tafuta_kiingereza_kwenye_kamusi(neno, kikomo=20):
+    k, kosa = _pata_kielelezo()
+    if kosa:
+        return None, kosa
+    return k.tafuta_kiingereza(neno, kikomo), None
+
+
+def pendekeza_maneno_ya_kamusi(neno, idadi=3):
+    k, kosa = _pata_kielelezo()
+    return [] if kosa else k.pendekeza(neno, idadi)
+
+
+def _tr_au(kitufe, kawaida):
+    """tr(kitufe), au maandishi ya Kiswahili kama ufunguo bado haupo kwenye faili za lugha."""
+    try:
+        t = tr(kitufe)
+        return t if t and t != kitufe else kawaida
+    except Exception:
+        return kawaida
+
+
+def _kamusi_pima_imewashwa():
+    return str(_secret("KAMUSI_PIMA") or "").strip().lower() in ("1", "true", "yes", "ndiyo")
+
+
+def _andika_muda(hatua, mwanzo):
+    if _kamusi_pima_imewashwa():
+        print(f"[muda] {hatua}: {(time.perf_counter() - mwanzo) * 1000:.0f} ms")
+
+
+KAMUSI_AI_TTL_S = 3600
+KAMUSI_AI_MAX = 500
+_KAMUSI_AI = {}   # neno -> (wakati, jibu); inashirikiwa na watumiaji wote wa mchakato huu. Makosa hayahifadhiwi.
+
+
+def _chagua_pendekezo(neno):
+    ss = str_platform.session_state
+    ss["kamusi_neno"] = neno
+    ss["kamusi_input_v14_clean"] = neno   # kisanduku kinaonyesha neno lililochaguliwa
+    ss["kamusi_ai_kwa"] = None
+    ss["kamusi_ai_imeshindwa"] = None
+
+
+def _omba_ai_ya_kamusi(neno):
+    str_platform.session_state["kamusi_ai_kwa"] = neno
+    str_platform.session_state["kamusi_ai_imeshindwa"] = None
+
+
+def _jaribu_tena_ai_ya_kamusi(neno):
+    str_platform.session_state["kamusi_ai_imeshindwa"] = None
+
+
+def _jibu_la_ai_la_kamusi(neno):
+    """Jibu la AI kwa neno lisilo kwenye CSV: kutoka cache (papo hapo), au kwa mtiririko (maneno yanaonekana
+    yanapofika). Kosa linaonyeshwa mara moja na kitufe cha kujaribu tena; si kila rerun."""
+    ss = str_platform.session_state
+    rangi = {"border_color": "#D97706", "bg": "rgba(255,255,255,0.02)"}
+    if ss.get("kamusi_ai_imeshindwa") == neno:
+        str_platform.error(tr("op_failed"))
+        str_platform.button(_tr_au("dict_retry", "Jaribu tena"), key="kam_jaribu_tena",
+                            on_click=_jaribu_tena_ai_ya_kamusi, args=(neno,))
+        return
+    hit = _KAMUSI_AI.get(neno)
+    if hit and time.monotonic() - hit[0] < KAMUSI_AI_TTL_S:
+        onyesha_jibu(hit[1], **rangi)
+        return
+    nafasi = str_platform.empty()
+    maandishi, kamili = "", False
+    mwanzo = time.perf_counter()
+    try:
+        mtiririko = ubongo.chakata_kamusi_kuu_mtiririko(neno, database)
+        with str_platform.spinner(tr("searching")):
+            maandishi = next(mtiririko, "")
+        _andika_muda("kamusi: maneno ya kwanza yamefika", mwanzo)
+        nafasi.markdown(_jibu_html(maandishi, **rangi), unsafe_allow_html=True)
+        for sehemu in mtiririko:
+            maandishi += sehemu
+            nafasi.markdown(_jibu_html(maandishi, **rangi), unsafe_allow_html=True)
+        kamili = True
+    except Exception as e:
+        ss["kamusi_ai_imeshindwa"] = neno
+        onyesha_hitilafu("kutafuta kwenye kamusi", e)
+    if kamili and maandishi.strip():
+        _KAMUSI_AI[neno] = (time.monotonic(), maandishi)
+        while len(_KAMUSI_AI) > KAMUSI_AI_MAX:
+            _KAMUSI_AI.pop(next(iter(_KAMUSI_AI)))
+    _andika_muda("kamusi: AI hadi mwisho", mwanzo)
+
+
+def _onyesha_utafutaji_wa_kamusi(neno):
+    """CSV (Kiswahili) -> CSV (Kiingereza) -> mapendekezo ya tahajia + kitufe cha AI. Neno lisilo na mapendekezo
+    (au kamusi ikishindwa kupakiwa) linaenda moja kwa moja kwa AI kama zamani."""
+    ss = str_platform.session_state
+    mwanzo = time.perf_counter()
+    matokeo_csv, kosa_csv = tafuta_kwenye_kamusi_csv(neno)
+    if kosa_csv and str(_secret("KAMUSI_DEBUG") or "").strip().lower() in ("1", "true", "yes", "ndiyo"):
+        _njia = os.path.join(os.path.dirname(os.path.abspath(__file__)), KAMUSI_CSV_FILE)
+        str_platform.warning(
+            f"[uchunguzi] kosa: {kosa_csv} | KAMUSI_CSV_URL imewekwa: {bool(KAMUSI_CSV_URL)} | "
+            f"token imewekwa: {bool(KAMUSI_GITHUB_TOKEN)} (urefu: {len(KAMUSI_GITHUB_TOKEN)}, "
+            f"inaanza na github_pat_: {KAMUSI_GITHUB_TOKEN.startswith('github_pat_')}) | "
+            f"faili {KAMUSI_CSV_FILE} kwenye repo: {os.path.exists(_njia)}")
+    if matokeo_csv is not None and not matokeo_csv.empty:
+        _andika_muda("kamusi: CSV", mwanzo)
+        str_platform.caption(tr("dict_source"))
+        onyesha_matokeo_ya_kamusi(matokeo_csv)
+        return
+    pendekezo = []
+    if kosa_csv:
+        str_platform.info(tr("dict_unavailable"))
+    else:
+        kiingereza, _ = tafuta_kiingereza_kwenye_kamusi(neno)
+        if kiingereza is not None and not kiingereza.empty:
+            _andika_muda("kamusi: CSV (Kiingereza)", mwanzo)
+            str_platform.caption(_tr_au("dict_english_match", "Imepatikana kwa Kiingereza"))
+            str_platform.caption(tr("dict_source"))
+            onyesha_matokeo_ya_kamusi(kiingereza)
+            return
+        pendekezo = pendekeza_maneno_ya_kamusi(neno)
+        str_platform.warning(tr("dict_not_found"))
+    _andika_muda("kamusi: CSV (haikupatikana)", mwanzo)
+    if pendekezo and ss.get("kamusi_ai_kwa") != neno:
+        str_platform.write(_tr_au("dict_did_you_mean", "Je, ulimaanisha:"))
+        safu = str_platform.columns(len(pendekezo))
+        for i, (s, p) in enumerate(zip(safu, pendekezo)):
+            s.button(p, key=f"kam_pend_{i}", on_click=_chagua_pendekezo, args=(p,))
+        str_platform.button(_tr_au("dict_ask_ai", "Uliza AI (inachukua sekunde chache)"), key="kam_uliza_ai",
+                            on_click=_omba_ai_ya_kamusi, args=(neno,))
+        return
+    _jibu_la_ai_la_kamusi(neno)
 
 
 def onyesha_matokeo_ya_kamusi(matokeo):
@@ -905,34 +1066,15 @@ elif "kamusi" in chaguo_menyu:
     str_platform.markdown(
         f"<h3 style='color: #D97706;'>{html.escape(tr('title_kamusi'))}</h3>",
         unsafe_allow_html=True)
-    msamiati = str_platform.text_input(tr("dict_input"),
-                                       key="kamusi_input_v14_clean", max_chars=100)
-    if str_platform.button(tr("dict_search_btn"), key="v14_btn_kam_clean"):
-        if msamiati.strip() != "":
-            matokeo_csv, kosa_csv = tafuta_kwenye_kamusi_csv(msamiati)
-            if kosa_csv and str(_secret("KAMUSI_DEBUG") or "").strip().lower() in ("1", "true", "yes", "ndiyo"):
-                _njia = os.path.join(os.path.dirname(os.path.abspath(__file__)), KAMUSI_CSV_FILE)
-                str_platform.warning(
-                    f"[uchunguzi] kosa: {kosa_csv} | KAMUSI_CSV_URL imewekwa: {bool(KAMUSI_CSV_URL)} | "
-                    f"token imewekwa: {bool(KAMUSI_GITHUB_TOKEN)} (urefu: {len(KAMUSI_GITHUB_TOKEN)}, "
-                    f"inaanza na github_pat_: {KAMUSI_GITHUB_TOKEN.startswith('github_pat_')}) | "
-                    f"faili {KAMUSI_CSV_FILE} kwenye repo: {os.path.exists(_njia)}")
-            if matokeo_csv is not None and not matokeo_csv.empty:
-                str_platform.caption(tr("dict_source"))
-                onyesha_matokeo_ya_kamusi(matokeo_csv)
-            else:
-                if kosa_csv:
-                    str_platform.info(tr("dict_unavailable"))
-                else:
-                    str_platform.warning(tr("dict_not_found"))
-                with str_platform.spinner(tr("searching")):
-                    try:
-                        res = _jibu_la_kamusi(" ".join(msamiati.split()), ubongo, database)
-                    except Exception as e:
-                        res = None
-                        onyesha_hitilafu("kutafuta kwenye kamusi", e)
-                if res:
-                    onyesha_jibu(res, border_color="#D97706", bg="rgba(255,255,255,0.02)")
+    with str_platform.form("kamusi_fomu", border=False):
+        msamiati = str_platform.text_input(tr("dict_input"), key="kamusi_input_v14_clean", max_chars=100)
+        _kamusi_tuma = str_platform.form_submit_button(tr("dict_search_btn"))
+    if _kamusi_tuma and msamiati.strip():
+        str_platform.session_state["kamusi_neno"] = " ".join(msamiati.split())
+        str_platform.session_state["kamusi_ai_kwa"] = None
+        str_platform.session_state["kamusi_ai_imeshindwa"] = None
+    if str_platform.session_state.get("kamusi_neno"):
+        _onyesha_utafutaji_wa_kamusi(str_platform.session_state["kamusi_neno"])
 
 
 elif "sauti" in chaguo_menyu:
