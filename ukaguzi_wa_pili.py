@@ -25,6 +25,8 @@ import re
 import streamlit as st
 import streamlit.components.v1 as components
 
+from i18n import t as T, tafsiri_maelezo
+
 # --- Alama ya chanzo kwa watumiaji wa bure -------------------------------------------------
 # app.py huweka st.session_state["alama_ya_chanzo"] kila ombi: maandishi ya alama kwa mtumiaji wa bure,
 # au None kwa Premium. (session_state ni ya kipindi kimoja, kwa hiyo watumiaji hawachanganyikani.)
@@ -354,24 +356,26 @@ def kitufe_cha_kunakili_na_alama(matini, ufunguo, ni_premium=None):
     """Kitufe cha kunakili kinachoongeza alama ya chanzo kwa mtumiaji wa bure.
     Tumia hiki badala ya kitufe cha st.code (kile hakipitii weka_alama)."""
     data = json.dumps(_na_alama(matini, ni_premium)).replace("</", "<\\/")
+    nakili, imenakiliwa = (json.dumps(T(x)).replace("</", "<\\/") for x in ("uwp_copy", "uwp_copied"))
     kitambulisho = re.sub(r"\W", "_", str(ufunguo))
     components.html(f"""
     <button id="b{kitambulisho}" style="background:#D97706;color:#fff;border:0;border-radius:8px;
-      padding:10px 18px;font-weight:700;cursor:pointer;font-size:15px;">\U0001F4CB Nakili maandishi yote</button>
+      padding:10px 18px;font-weight:700;cursor:pointer;font-size:15px;"></button>
     <script>
     const t={data};
     const b=document.getElementById("b{kitambulisho}");
+    b.textContent={nakili};
     b.onclick=async()=>{{
       try{{await navigator.clipboard.writeText(t);}}
       catch(e){{const a=document.createElement("textarea");a.value=t;document.body.appendChild(a);
                a.select();document.execCommand("copy");document.body.removeChild(a);}}
-      b.textContent="\u2705 Yamenakiliwa!";setTimeout(()=>b.textContent="\U0001F4CB Nakili maandishi yote",2500);
+      b.textContent={imenakiliwa};setTimeout(()=>b.textContent={nakili},2500);
     }};
     </script>""", height=55)
 
 
 def _onyesha_maandishi_ya_mwisho(maandishi, ufunguo="ukaguzi"):
-    st.caption("Toleo la mwisho (nakili hapa):")
+    st.caption(T("uwp_final"))
     # st.text_area badala ya st.code: kitufe cha ndani cha st.code kingenakili bila alama ya chanzo.
     st.text_area("Toleo la mwisho", maandishi, height=220, label_visibility="collapsed",
                  key=f"uwp_mwisho_{ufunguo}_{_hashi(maandishi)[:12]}")
@@ -396,14 +400,14 @@ def onyesha_ukaguzi_wa_pili(chanzo, matokeo, aina="tafsiri", lugha="Kiswahili",
                   "inahitaji": bool(auto_awali), "mzunguko": 0, "ujumbe": ""})
 
     st.markdown("---")
-    st.markdown("#### \U0001F50E Ukaguzi wa pili (muundo na sarufi)")
-    st.caption("Hufanyika kabla hujanakili maandishi. Hautozwi salio la maneno.")
+    st.markdown("#### " + T("uwp_title"))
+    st.caption(T("uwp_caption"))
 
     if piga_ai is None and piga_ai_kina is None and not (aina == "tafsiri" and _uwt is not None):
-        st.info("Ukaguzi wa AI haupatikani kwa sasa.")
+        st.info(T("uwp_no_ai"))
 
     if h["ripoti"] is None and h["inahitaji"]:
-        with st.spinner("Inakagua muundo na sarufi..."):
+        with st.spinner(T("uwp_checking")):
             try:
                 h["ripoti"] = _fanya_ukaguzi(chanzo, h["kazi"], aina, lugha, lugha_chanzo,
                                              piga_ai, piga_ai_kina, kamusi)
@@ -411,7 +415,7 @@ def onyesha_ukaguzi_wa_pili(chanzo, matokeo, aina="tafsiri", lugha="Kiswahili",
                 h["kosa"] = ""
             except Exception as e:  # noqa: BLE001
                 print(f"[ukaguzi_wa_pili] ukaguzi umeshindwa: {type(e).__name__}: {e}")
-                h["kosa"] = "Ukaguzi umeshindwa kwa sasa. Jaribu tena baadaye."
+                h["kosa"] = T("uwp_failed")
         h["inahitaji"] = False
 
     if h.get("ujumbe"):
@@ -422,46 +426,48 @@ def onyesha_ukaguzi_wa_pili(chanzo, matokeo, aina="tafsiri", lugha="Kiswahili",
 
     rip = h["ripoti"]
     if rip is None:
-        st.button("Kagua sasa" if h["kazi"] == h["asili"] else "Kagua upya",
+        st.button(T("uwp_check") if h["kazi"] == h["asili"] else T("uwp_again"),
                   key=f"uwp_btn_kagua_{ufunguo}", on_click=_anza_ukaguzi, args=(ufunguo,))
     else:
         matatizo = rip["matatizo"]
+        hukumu = tafsiri_maelezo([rip["hukumu"]], piga_ai)[0]
+        maelezo_yote = tafsiri_maelezo([x["maelezo"] or "" for x in matatizo], piga_ai)
+        lebo_zote = tafsiri_maelezo([x["lebo"] for x in matatizo], piga_ai)
         if rip.get("alama") is not None:
-            st.markdown(f"**{rip['hukumu']}** \u2022 alama {rip['alama']}/100")
+            st.markdown(f"**{hukumu}** \u2022 {T('uwp_score')} {rip['alama']}/100")
         else:
-            st.markdown(f"**{rip['hukumu']}**")
+            st.markdown(f"**{hukumu}**")
         if rip.get("ai") is False:
-            st.caption("\u26A0\uFE0F AI haikupatikana; zimetumika kanuni za programu pekee.")
+            st.caption(T("uwp_rules_only"))
         if rip.get("umekatwa"):
-            st.caption("\u26A0\uFE0F Maandishi ni marefu: sehemu ya kwanza pekee ndiyo iliyokaguliwa na AI.")
+            st.caption(T("uwp_cut"))
 
         if matatizo:
-            st.caption("Chagua marekebisho unayotaka kutumia:")
-            for x in matatizo:
+            st.caption(T("uwp_choose"))
+            for x, maelezo, jina_la_lebo in zip(matatizo, maelezo_yote, lebo_zote):
                 alama = _ALAMA_ZA_UKALI.get(x["ukali"], "")
-                kichwa = f"{alama} {x['lebo']}"
+                kichwa = f"{alama} {jina_la_lebo}"
                 kuonyesha = x["lilipo"] and x["lilipo"] != x["pendekezo"]
-                maelezo = x["maelezo"] or ""
                 if _inaweza_kurekebishwa(h["kazi"], x):
                     lebo = f'{kichwa}: "{x["lilipo"]}" \u2192 "{x["pendekezo"]}". {maelezo}'
                     st.checkbox(lebo, value=True, key=f"uwp_{ufunguo}_{h['mzunguko']}_{x['id']}")
                 else:
                     ziada = f' "{x["lilipo"]}"' if kuonyesha else ""
-                    ushauri = f' Pendekezo: "{x["pendekezo"]}".' if x["pendekezo"] else ""
+                    ushauri = f' {T("uwp_suggest")}: "{x["pendekezo"]}".' if x["pendekezo"] else ""
                     st.markdown(f"- {kichwa}{ziada}. {maelezo}{ushauri}")
             c1, c2 = st.columns(2)
-            c1.button("Tumia marekebisho yaliyochaguliwa", type="primary",
+            c1.button(T("uwp_apply"), type="primary",
                       key=f"uwp_btn_tumia_{ufunguo}", on_click=_tumia_yaliyochaguliwa, args=(ufunguo,))
             if rip.get("toleo_sahihi"):
-                c2.button("Tumia toleo lote lililosahihishwa", key=f"uwp_btn_lote_{ufunguo}",
+                c2.button(T("uwp_apply_all"), key=f"uwp_btn_lote_{ufunguo}",
                           on_click=_tumia_toleo_lote, args=(ufunguo,))
         else:
-            st.success("Hakuna tatizo la muundo wala sarufi lililoonekana.")
-        st.button("Kagua upya", key=f"uwp_btn_upya_{ufunguo}", on_click=_anza_ukaguzi, args=(ufunguo,))
+            st.success(T("uwp_ok"))
+        st.button(T("uwp_again"), key=f"uwp_btn_upya_{ufunguo}", on_click=_anza_ukaguzi, args=(ufunguo,))
 
     if h["kazi"] != h["asili"]:
         _onyesha_maandishi_ya_mwisho(h["kazi"], ufunguo)
-        st.button("Rudi kwenye toleo la asili", key=f"uwp_btn_asili_{ufunguo}",
+        st.button(T("uwp_restore"), key=f"uwp_btn_asili_{ufunguo}",
                   on_click=_rudi_asili, args=(ufunguo,))
     return h["kazi"]
 
@@ -482,6 +488,6 @@ def sehemu_ya_kunakili(matini, k, lugha="Kiswahili", piga_ai=None, piga_ai_kina=
     with c1:
         kitufe_cha_kunakili_na_alama(mwisho, k("nakili"))
     with c2:
-        st.download_button("\u2B07\uFE0F Pakua (.txt)", _na_alama(mwisho),
+        st.download_button(T("uwp_download"), _na_alama(mwisho),
                            file_name="matokeo.txt", key=k("pakua"))
     return mwisho
