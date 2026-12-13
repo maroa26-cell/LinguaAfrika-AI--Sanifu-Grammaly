@@ -29,6 +29,16 @@ from collections import Counter
 import streamlit as st
 
 import ukaguzi_wa_pili
+from i18n import t as T, tafsiri_maelezo
+
+_CHAGUO = {"Fupi (sentensi 1-2)": "muh_short", "Wastani (aya moja)": "muh_medium", "Kina (maelezo marefu)": "muh_long",
+           "Aya": "muh_para", "Vitone": "muh_bullets", "Sawa na maandishi": "muh_same",
+           "Maandishi ya ukurasa huu": "muh_page", "Video ya YouTube": "muh_youtube"}
+
+
+def _lebo(v):
+    return T(_CHAGUO[v]) if v in _CHAGUO else v
+
 
 try:
     import youtube_matini
@@ -310,10 +320,10 @@ def _sehemu_ya_youtube(tafsiri_fn=None, piga_ai=None, piga_ai_kina=None):
     Kiungo cha YouTube -> matini. Matini yanaweza pia kubandikwa mwenyewe (YouTube inapozuia seva).
     Hurudisha matini ya sasa (yanaweza kuwa yamerekebishwa na mtumiaji).
     """
-    kiungo = st.text_input("Weka kiungo (link) au msimbo wa video ya YouTube:", key="muh_yt_kiungo",
+    kiungo = st.text_input(T("yt_link"), key="muh_yt_kiungo",
                            placeholder="https://www.youtube.com/watch?v=XXXXXXXXXXX")
-    if st.button("▶ Pata matini ya video", key="muh_yt_pata"):
-        with st.spinner("Inachukua matini ya video..."):
+    if st.button(T("yt_get"), key="muh_yt_pata"):
+        with st.spinner(T("yt_getting")):
             r = _pata_matini_na_cache(kiungo, proxy_url=_siri("YOUTUBE_PROXY_URL"))
         st.session_state["muh_yt_ripoti"] = r
         if r["ok"]:
@@ -322,35 +332,35 @@ def _sehemu_ya_youtube(tafsiri_fn=None, piga_ai=None, piga_ai_kina=None):
     r = st.session_state.get("muh_yt_ripoti")
     if r:
         if r["ok"]:
-            aina = "ya kiotomatiki ya YouTube (inaweza kuwa na makosa)" if r["ni_ya_kiotomatiki"] else "iliyoandikwa na mwenye video"
-            st.caption(f"Lugha: {r['lugha_jina'] or r['lugha_msimbo']} • Manukuu {aina} • Maneno {r['maneno']}")
+            st.caption(T("yt_info", lugha=r["lugha_jina"] or r["lugha_msimbo"], n=r["maneno"]))
+            if r["ni_ya_kiotomatiki"]:
+                st.caption(T("yt_auto"))
             if len(r["lugha_zilizopo"]) > 1:
-                st.caption("Lugha zilizopo: " + ", ".join(r["lugha_zilizopo"][:8]))
+                st.caption("🌐 " + ", ".join(r["lugha_zilizopo"][:8]))
             _msimbo = (r.get("lugha_msimbo") or "").split("-")[0].lower()
             if _msimbo and _msimbo not in youtube_matini.LUGHA_ZINAZOPENDELEWA:
                 _zilizopendelewa = " au ".join(youtube_matini.jina_la_lugha(c)
                                                 for c in youtube_matini.LUGHA_ZINAZOPENDELEWA)
-                st.info(f"Manukuu ya {_zilizopendelewa} hayakupatikana, kwa hiyo yamechukuliwa ya "
-                        f"{r['lugha_jina'] or r['lugha_msimbo']}. Chagua \"Lugha ya muhtasari\" unayotaka hapa chini.")
+                st.info(tafsiri_maelezo([f"Manukuu ya {_zilizopendelewa} hayakupatikana, kwa hiyo yamechukuliwa ya "
+                        f"{r['lugha_jina'] or r['lugha_msimbo']}. Chagua \"Lugha ya muhtasari\" unayotaka hapa chini."], piga_ai)[0])
         else:
-            st.warning(r["kosa"])
+            st.warning(tafsiri_maelezo([r["kosa"]], piga_ai)[0])
 
-    matini = st.text_area("Matini ya video (unaweza kurekebisha au kubandika mwenyewe):",
+    matini = st.text_area(T("yt_text"),
                           key="muh_yt_maandishi", height=200)
 
     if tafsiri_fn and len(matini.split()) >= 1:
-        with st.expander("\U0001F30D Tafsiri matini ya video"):
+        with st.expander(T("yt_translate_box")):
             msimbo = (st.session_state.get("muh_yt_ripoti") or {}).get("lugha_msimbo")
             jina = youtube_matini.jina_la_lugha(msimbo)
             kutoka_awali = LUGHA_ZA_TAFSIRI.index(jina) if jina in LUGHA_ZA_TAFSIRI else 1
             c1, c2 = st.columns(2)
-            kutoka = c1.selectbox("Kutoka lugha:", LUGHA_ZA_TAFSIRI, index=kutoka_awali, key="muh_yt_tr_kutoka")
-            kwenda = c2.selectbox("Kwenda lugha:", LUGHA_ZA_TAFSIRI, index=0, key="muh_yt_tr_kwenda")
-            st.caption(f"Matini yana maneno {_hesabu_maneno(matini)}. Tafsiri hutoza salio lako la maneno "
-                       "(Muhtasari hautozwi).")
+            kutoka = c1.selectbox(T("yt_from"), LUGHA_ZA_TAFSIRI, index=kutoka_awali, key="muh_yt_tr_kutoka")
+            kwenda = c2.selectbox(T("yt_to"), LUGHA_ZA_TAFSIRI, index=0, key="muh_yt_tr_kwenda")
+            st.caption(T("yt_cost", n=_hesabu_maneno(matini)))
             h = _hash(matini, kutoka, kwenda)
-            if st.button("\U0001F30D Tafsiri matini", key="muh_yt_tr_kitufe"):
-                with st.spinner("Inatafsiri..."):
+            if st.button(T("yt_translate"), key="muh_yt_tr_kitufe"):
+                with st.spinner(T("yt_translating")):
                     try:
                         st.session_state["muh_yt_tr"] = {"h": h, "tafsiri": tafsiri_fn(matini, kutoka, kwenda), "kosa": None}
                     except ValueError as e:      # mf. salio halitoshi
@@ -358,7 +368,7 @@ def _sehemu_ya_youtube(tafsiri_fn=None, piga_ai=None, piga_ai_kina=None):
                     except Exception as e:
                         print(f"[muhtasari] tafsiri ya video imeshindwa: {type(e).__name__}: {e}")
                         st.session_state["muh_yt_tr"] = {"h": h, "tafsiri": None,
-                                                         "kosa": "Tafsiri imeshindikana. Tafadhali jaribu tena."}
+                                                         "kosa": T("yt_failed")}
             tr = st.session_state.get("muh_yt_tr")
             if tr and tr["h"] == h:
                 if tr["kosa"]:
@@ -376,12 +386,12 @@ def onyesha_muhtasari(maandishi, piga_ai=None, piga_ai_kina=None, ufunguo="muh",
     Hurudisha maandishi ya muhtasari wa sasa, au None.
     """
     st.markdown("---")
-    st.markdown("**\U0001F4DD Muhtasari (Summary)**")
+    st.markdown(f"**{T('muh_title')}**")
 
     if youtube_matini is None:
         chanzo = "Maandishi ya ukurasa huu"   # sehemu ya YouTube haipatikani (faili halipo)
     else:
-        chanzo = st.radio("Chanzo cha muhtasari:", ["Maandishi ya ukurasa huu", "Video ya YouTube"],
+        chanzo = st.radio(T("muh_source"), ["Maandishi ya ukurasa huu", "Video ya YouTube"], format_func=_lebo,
                           key=f"muh_{ufunguo}_chanzo", horizontal=True)
     if chanzo == "Video ya YouTube":
         maandishi = _sehemu_ya_youtube(tafsiri_fn, piga_ai, piga_ai_kina)
@@ -392,18 +402,18 @@ def onyesha_muhtasari(maandishi, piga_ai=None, piga_ai_kina=None, ufunguo="muh",
 
     maandishi = (maandishi or "").strip()
     if _hesabu_maneno(maandishi) < MANENO_CHINI:
-        st.caption(f"Muhtasari unapatikana maandishi yakiwa na angalau maneno {MANENO_CHINI}.")
+        st.caption(T("muh_min", n=MANENO_CHINI))
         return None
 
     c1, c2, c3 = st.columns(3)
-    urefu = c1.selectbox("Urefu:", list(UREFU), index=1, key=k("urefu"))
-    muundo = c2.selectbox("Muundo:", list(MUUNDO), key=k("muundo"))
-    lugha = c3.selectbox("Lugha ya muhtasari:", LUGHA_YA_MATOKEO, key=k("lugha"))
+    urefu = c1.selectbox(T("muh_length"), list(UREFU), index=1, format_func=_lebo, key=k("urefu"))
+    muundo = c2.selectbox(T("muh_format"), list(MUUNDO), format_func=_lebo, key=k("muundo"))
+    lugha = c3.selectbox(T("muh_lang"), LUGHA_YA_MATOKEO, format_func=_lebo, key=k("lugha"))
 
     h = _hash(maandishi, urefu, muundo, lugha)
-    if st.button("\U0001F4DD Fanya Muhtasari", key=k("kitufe")):
+    if st.button(T("muh_make"), key=k("kitufe")):
         refu = _hesabu_maneno(maandishi) > MANENO_YA_KIPANDE * 2
-        with st.spinner("Video ndefu: inaandaa muhtasari kwa vipande..." if refu else "Inaandaa muhtasari..."):
+        with st.spinner(T("muh_working")):
             r = fanya_muhtasari_refu(maandishi, urefu, muundo, lugha, piga_ai, piga_ai_kina)
         st.session_state[k("ripoti")] = {"h": h, "r": r}
 
@@ -413,11 +423,11 @@ def onyesha_muhtasari(maandishi, piga_ai=None, piga_ai_kina=None, ufunguo="muh",
 
     r = ripoti["r"]
     if not r["ok"]:
-        st.warning(r["kosa"])
+        st.warning(tafsiri_maelezo([r["kosa"]], piga_ai)[0])
         return None
-    for o in r["onyo"]:
+    for o in tafsiri_maelezo(r["onyo"], piga_ai):
         st.caption(f"⚠️ {o}")
     asilimia = round(100 * r["maneno_muhtasari"] / max(r["maneno_asili"], 1))
-    st.caption(f"Maneno {r['maneno_asili']} → {r['maneno_muhtasari']} ({asilimia}% ya maandishi asili)")
+    st.caption(T("muh_count", a=r["maneno_asili"], b=r["maneno_muhtasari"], p=asilimia))
     return ukaguzi_wa_pili.sehemu_ya_kunakili(r["muhtasari"], k, lugha=lugha,
                                               piga_ai=piga_ai, piga_ai_kina=piga_ai_kina)
