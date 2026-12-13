@@ -1030,7 +1030,6 @@ class CerebralCortex:
     def _mtiririko_wa_gemini(self, mfumo: str, mtumiaji: str, temperature: float = 0.2):
         """Hutoa vipande vya maandishi vya Gemini vinapofika (streaming). Fikra ndogo kama _piga_gemini(haraka=True)."""
         jina = self.gemini_modeli
-        kwanza_kosa_la_fikra = None
         for jaribio in (0, 1):
             kwargs = {"system_instruction": mfumo, "temperature": temperature}
             fikra = _fikra_ya_haraka(jina) if not CerebralCortex._fikra_haikubaliki else None
