@@ -22,11 +22,24 @@ import re
 
 import streamlit as st
 
+from i18n import t as T, tafsiri_maelezo
 import mhariri_pro as mp
 import ukaguzi_wa_pili
 
-MAELEZO_YA_RANGI = ("🟥 Tahajia &nbsp; 🟧 Sarufi &nbsp; 🟪 Uakifishaji &nbsp; 🟩 Mtindo "
-                    "— elea juu ya neno lililopakwa rangi kuona sababu.")
+MFANO = "mwalimu wetu anafundisha vizuri na na wanafunzi wanafurahia masomo. kesho watoto hii watafanya mtihani"
+
+
+def _weka_mfano():
+    st.session_state["pro_maandishi"] = MFANO
+
+
+def _maelezo_ya_rangi():
+    k = " &nbsp; ".join(f"{a} {T('kundi_' + b)}" for a, b in zip("🟥🟧🟪🟩", ("Tahajia", "Sarufi", "Uakifishaji", "Mtindo")))
+    return f"{k} — {T('ed_legend')}"
+
+
+def _kundi(k):
+    return T("kundi_" + k) if k in mp.KUNDI else k
 
 
 def _futa_chaguo_za_zamani():
@@ -38,26 +51,22 @@ def _futa_chaguo_za_zamani():
 def onyesha_mhariri_pro(kamusi=None, piga_ai=None, piga_ai_kina=None,
                         max_chars=None, kikomo_maneno=None):
     """Onyesha UI. Hurudisha bill dict au None."""
-    maandishi = st.text_area("Andika au bandika maandishi ya Kiswahili",
-                             height=220, key="pro_maandishi", max_chars=max_chars)
-    kutumia_ai = st.checkbox(
-        "Mkaguzi wa AI (hukagua maandishi yote kwa kina, pamoja na makosa ambayo kanuni hazioni)",
-        value=True, key="pro_ai",
-        help="Bila hii, ni kanuni za Sanifu pekee zinazokagua: haraka, lakini hazioni makosa yote ya tahajia na sarufi.",
-    )
+    st.info(T("ed_steps"))
+    st.button(T("ed_example"), key="pro_mfano", on_click=_weka_mfano)
+    maandishi = st.text_area(T("ed_input"), height=220, key="pro_maandishi", max_chars=max_chars)
+    kutumia_ai = st.checkbox(T("ed_ai"), value=True, key="pro_ai", help=T("ed_ai_help"))
 
     hesabu = len(re.findall(r"\w+", maandishi or ""))
     kikomo = kikomo_maneno if kikomo_maneno is not None else 10**9
     zidi = hesabu > kikomo
     if zidi:
-        st.warning(f"Maandishi yana maneno {hesabu}, lakini salio lako ni {kikomo}. "
-                   "Punguza maandishi au fungua Lango la Mteja.")
+        st.warning(T("ed_over", maneno=hesabu, baki=kikomo))
 
-    if st.button("Chambua", type="primary", key="pro_chambua", disabled=zidi):
+    if st.button(T("ed_check"), type="primary", key="pro_chambua", disabled=zidi):
         if not maandishi.strip():
-            st.warning("Andika au bandika maandishi kwanza.")
+            st.warning(T("ed_empty"))
         else:
-            with st.spinner("Inachambua..."):
+            with st.spinner(T("ed_checking")):
                 _futa_chaguo_za_zamani()
                 st.session_state.pop("pro_matokeo", None)
                 try:
@@ -67,7 +76,7 @@ def onyesha_mhariri_pro(kamusi=None, piga_ai=None, piga_ai_kina=None,
                     )
                     st.session_state["pro_matokeo"] = {"maandishi": maandishi, "r": r}
                 except Exception as e:
-                    st.error(f"Hitilafu ya uchambuzi: {type(e).__name__}: {e}")
+                    st.error(f"{T('ed_error')}: {type(e).__name__}: {e}")
 
     hali = st.session_state.get("pro_matokeo")
     if not hali:
@@ -78,15 +87,15 @@ def onyesha_mhariri_pro(kamusi=None, piga_ai=None, piga_ai_kina=None,
     masuala = r["masuala"]
 
     cols = st.columns(5)
-    cols[0].metric("Alama (makadirio)", f"{r['alama']}/100")
+    cols[0].metric(T("ed_score"), f"{r['alama']}/100")
     for c, kundi in zip(cols[1:], mp.KUNDI):
-        c.metric(kundi, r["idadi_kwa_kundi"][kundi])
-    for t in r["tahadhari"]:
-        st.caption(f"ℹ️ {t}")
+        c.metric(_kundi(kundi), r["idadi_kwa_kundi"][kundi])
+    for onyo in tafsiri_maelezo(r["tahadhari"], piga_ai):
+        st.caption(f"ℹ️ {onyo}")
     if r.get("kina_imetumika"):
-        st.caption("🔍 Uthibitisho wa Pro umefanyika.")
+        st.caption(T("ed_pro_done"))
         if r.get("yaliyokataliwa"):
-            with st.expander(f"Mapendekezo {len(r['yaliyokataliwa'])} yaliyokataliwa na Pro"):
+            with st.expander(T("ed_rejected", n=len(r["yaliyokataliwa"]))):
                 for k in r["yaliyokataliwa"][:10]:
                     st.write(f"- «{k['kabla']}» → «{k['baada']}»: {k['sababu']}")
 
@@ -95,11 +104,12 @@ def onyesha_mhariri_pro(kamusi=None, piga_ai=None, piga_ai_kina=None,
         "text_hash": hashlib.sha256(maandishi.encode("utf-8")).hexdigest(),
         "alama": r["alama"],
         "masuala_idadi": len(masuala),
-        "ai_imetumika": r.get("ai_imetumika", False),
+        # mfano wa kujaribu hautozwi salio
+        "ai_imetumika": r.get("ai_imetumika", False) and maandishi != MFANO,
     }
 
     if not masuala:
-        st.success("Hakuna makosa yaliyoonekana. Kumbuka: ukaguzi huu haoni kila aina ya kosa.")
+        st.success(T("ed_no_errors"))
         # === UKAGUZI WA PILI === (kabla ya kunakili)
         st.session_state["pro_maandishi_ya_mwisho"] = ukaguzi_wa_pili.onyesha_ukaguzi_wa_pili(
             chanzo=maandishi, matokeo=maandishi, aina="uhariri", lugha="Kiswahili",
@@ -107,42 +117,43 @@ def onyesha_mhariri_pro(kamusi=None, piga_ai=None, piga_ai_kina=None,
             ufunguo="mhariri", auto_awali=False)
         return bill
 
-    st.markdown(MAELEZO_YA_RANGI, unsafe_allow_html=True)
+    st.markdown(_maelezo_ya_rangi(), unsafe_allow_html=True)
     st.markdown(mp.onyesha_kwa_rangi(maandishi, masuala), unsafe_allow_html=True)
 
     col_a, col_b = st.columns(2)
     with col_a:
-        if st.button("✅ Chagua zote", key="pro_all"):
+        if st.button(T("ed_all"), key="pro_all"):
             for m in masuala:
                 if m["inaweza_kutumika"]:
                     st.session_state[f"pro_chagua_{m['id']}"] = True
             st.rerun()
     with col_b:
-        if st.button("❌ Ondoa zote", key="pro_none"):
+        if st.button(T("ed_none"), key="pro_none"):
             for m in masuala:
                 if m["inaweza_kutumika"]:
                     st.session_state[f"pro_chagua_{m['id']}"] = False
             st.rerun()
 
-    st.markdown("**Chagua marekebisho ya kutumia:**")
+    st.markdown(T("ed_choose"))
     chaguliwa, mbadala = set(), {}
-    for m in masuala:
+    sababu = tafsiri_maelezo([m["sababu"] for m in masuala], piga_ai)
+    for m, maelezo in zip(masuala, sababu):
         ufunguo = f"pro_chagua_{m['id']}"
         if not m["inaweza_kutumika"]:
-            st.markdown(f"ℹ️ **{m['kundi']}**: «{m['kabla']}» — {m['sababu']}")
+            st.markdown(f"ℹ️ **{_kundi(m['kundi'])}**: «{m['kabla']}» — {maelezo}")
             continue
         st.session_state.setdefault(ufunguo, m["imechaguliwa_awali"])
-        baada = m["baada"] if m["baada"] != "" else "(ondoa)"
-        tahadhari_ya_uhakika = " ⚠️ pendekezo la makadirio" if m["uhakika"] == "wastani" else ""
+        baada = m["baada"] if m["baada"] != "" else T("ed_remove")
+        tahadhari_ya_uhakika = " " + T("ed_guess") if m["uhakika"] == "wastani" else ""
         if st.checkbox(
-            f"**{m['kundi']}**: «{m['kabla']}» → «{baada}» — {m['sababu']}{tahadhari_ya_uhakika}",
+            f"**{_kundi(m['kundi'])}**: «{m['kabla']}» → «{baada}» — {maelezo}{tahadhari_ya_uhakika}",
             key=ufunguo,
         ):
             chaguliwa.add(m["id"])
         if len(m["chaguo"]) > 1:
             mbadala[m["id"]] = st.selectbox(
-                "Chaguo la marekebisho", range(len(m["chaguo"])),
-                format_func=lambda i, m=m: m["chaguo"][i] or "(ondoa)",
+                T("ed_option"), range(len(m["chaguo"])),
+                format_func=lambda i, m=m: m["chaguo"][i] or T("ed_remove"),
                 key=f"pro_mbadala_{m['id']}",
             )
 
@@ -153,5 +164,9 @@ def onyesha_mhariri_pro(kamusi=None, piga_ai=None, piga_ai_kina=None,
         chanzo=maandishi, matokeo=maandishi_yaliyosahihishwa, aina="uhariri",
         lugha="Kiswahili", piga_ai=piga_ai, piga_ai_kina=piga_ai_kina,
         ufunguo="mhariri", auto_awali=False)
+
+    # Mtumiaji lazima aone na kunakili maandishi yaliyosahihishwa hata bila ukaguzi wa pili
+    if st.session_state["pro_maandishi_ya_mwisho"] == maandishi_yaliyosahihishwa:
+        ukaguzi_wa_pili._onyesha_maandishi_ya_mwisho(maandishi_yaliyosahihishwa, "mhariri")
 
     return bill
