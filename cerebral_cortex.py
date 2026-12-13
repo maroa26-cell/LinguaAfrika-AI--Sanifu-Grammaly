@@ -64,6 +64,7 @@ import os
 import time
 import contextlib
 import contextvars
+import threading
 import re
 import json
 import logging
@@ -183,6 +184,17 @@ def _ni_kosa_la_ombi(e) -> bool:
     if "429" in maandishi or "RESOURCE_EXHAUSTED" in maandishi:
         return False
     return any(k in maandishi for k in ("400", "INVALID_ARGUMENT", "404", "NOT_FOUND", "403", "PERMISSION_DENIED"))
+
+
+@contextlib.contextmanager
+def _pima_muda(hatua: str):
+    """Andika muda wa hatua (ms) kwenye logi ya seva pale Secret KAMUSI_PIMA = "1". Hakuna maandishi ya mtumiaji."""
+    s = time.perf_counter()
+    try:
+        yield
+    finally:
+        if str(_siri("KAMUSI_PIMA") or "").strip().lower() in ("1", "true", "yes", "ndiyo"):
+            print(f"[muda] {hatua}: {(time.perf_counter() - s) * 1000:.0f} ms")
 
 
 def _fikra_ya_haraka(modeli: Optional[str]):
@@ -517,15 +529,17 @@ class KifuatiliajiWaMatumizi:
 
     def __init__(self):
         self.mitoa = {}
+        self._kufuli = threading.Lock()   # v2.12: simu sambamba (muhtasari wa vipande) zinaongeza kwa wakati mmoja
         self.modeli_nyingine = False   # kweli kama simu imetumia modeli tofauti na ya kawaida (mfano Pro): gharama ni ya chini ya halisi
 
     def ongeza(self, mtoa, ingia, toka, modeli_nyingine=False):
-        m = self.mitoa.setdefault(mtoa, {"simu": 0, "ingia": 0, "toka": 0})
-        m["simu"] += 1
-        m["ingia"] += int(ingia or 0)
-        m["toka"] += int(toka or 0)
-        if modeli_nyingine:
-            self.modeli_nyingine = True
+        with self._kufuli:
+            m = self.mitoa.setdefault(mtoa, {"simu": 0, "ingia": 0, "toka": 0})
+            m["simu"] += 1
+            m["ingia"] += int(ingia or 0)
+            m["toka"] += int(toka or 0)
+            if modeli_nyingine:
+                self.modeli_nyingine = True
 
     def _unganisha(self, nyingine):
         for mtoa, m in nyingine.mitoa.items():
@@ -973,22 +987,98 @@ class CerebralCortex:
         """Mpatanisho wa nyuma: app.py inapata maandishi ya tafsiri tu. Maelezo kamili yako kwenye chakata_tafsiri_kamili."""
         return self.chakata_tafsiri_kamili(maandishi, chanzo, lengo, muktadha)["tafsiri"]
 
-    def chakata_kamusi_kuu(self, neno: str, database) -> str:
-        try:
-            hit = database.query_neuroplasticity_lookup(neno)
-            if hit:
-                return f"\u2728 Kutoka kamusi ya ndani:\n\n{hit}"
-        except Exception:
-            pass
-        yaliyomo = self._jibu([
+    @staticmethod
+    def _ujumbe_wa_kamusi(neno: str) -> list:
+        return [
             {"role": "system", "content": (
                 "Wewe ni mhariri wa kamusi ya Kiswahili. Toa maana (hadi tatu), visawe (hadi vitatu) na mifano miwili "
                 "mifupi ya matumizi ya neno la Kiswahili lililotolewa. Jibu kwa Kiswahili, kwa ufupi, bila utangulizi "
                 "wala hitimisho. Kama huna uhakika na neno, sema wazi badala ya kubuni."
             )},
             {"role": "user", "content": neno.strip()},
-        ], 0.2, haraka=True)
-        return f"\u2728 Pendekezo la AI (halijahakikiwa):\n\n{yaliyomo}"
+        ]
+
+    _KICHWA_CHA_AI_YA_KAMUSI = "\u2728 Pendekezo la AI (halijahakikiwa):\n\n"
+
+    def _kamusi_ya_ndani(self, neno: str, database):
+        try:
+            with _pima_muda("kamusi ya ndani (hifadhidata)"):
+                hit = database.query_neuroplasticity_lookup(neno)
+            if hit:
+                return f"\u2728 Kutoka kamusi ya ndani:\n\n{hit}"
+        except Exception:
+            pass
+        return None
+
+    def chakata_kamusi_kuu(self, neno: str, database) -> str:
+        ndani = self._kamusi_ya_ndani(neno, database)
+        if ndani:
+            return ndani
+        with _pima_muda("kamusi: AI (jibu zima)"):
+            yaliyomo = self._jibu(self._ujumbe_wa_kamusi(neno), 0.2, haraka=True)
+        return f"{self._KICHWA_CHA_AI_YA_KAMUSI}{yaliyomo}"
+
+    def _piga_mnyororo_bila_gemini(self, ujumbe: list, temperature: float, muda_s: int) -> str:
+        """Groq kisha OpenAI (Gemini tayari imeshindwa, usiirudie)."""
+        jibu = self._piga_groq(ujumbe, temperature, False, muda_s)
+        if jibu:
+            return jibu
+        if not self.openai_client:
+            raise RuntimeError("Gemini na Groq zimeshindwa, na hakuna ufunguo wa OpenAI wa akiba.")
+        return self._piga_oai(self.openai_client, self.openai_modeli, ujumbe, temperature, False, muda_s)
+
+    def _mtiririko_wa_gemini(self, mfumo: str, mtumiaji: str, temperature: float = 0.2):
+        """Hutoa vipande vya maandishi vya Gemini vinapofika (streaming). Fikra ndogo kama _piga_gemini(haraka=True)."""
+        jina = self.gemini_modeli
+        kwanza_kosa_la_fikra = None
+        for jaribio in (0, 1):
+            kwargs = {"system_instruction": mfumo, "temperature": temperature}
+            fikra = _fikra_ya_haraka(jina) if not CerebralCortex._fikra_haikubaliki else None
+            if fikra is not None:
+                kwargs["thinking_config"] = fikra
+            chunk_ya_mwisho = None
+            try:
+                for ch in self.gemini_client.models.generate_content_stream(
+                        model=jina, contents=mtumiaji, config=_config_ya_gemini(GEMINI_TIMEOUT_S, **kwargs)):
+                    chunk_ya_mwisho = ch
+                    sehemu = getattr(ch, "text", None)
+                    if sehemu:
+                        yield sehemu
+                return
+            except Exception as e:
+                if jaribio == 0 and fikra is not None and chunk_ya_mwisho is None and "think" in str(e).lower():
+                    CerebralCortex._fikra_haikubaliki = True   # rudia mara moja bila fikra ndogo
+                    continue
+                raise
+            finally:
+                if chunk_ya_mwisho is not None:
+                    _rekodi_gemini(chunk_ya_mwisho, jina, self.gemini_modeli)   # tokeni ziko kwenye kipande cha mwisho
+
+    def chakata_kamusi_kuu_mtiririko(self, neno: str, database):
+        """Kama chakata_kamusi_kuu, lakini kama generator: maneno ya kwanza yanafika ndani ya sekunde moja.
+        Kosa kabla ya maneno ya kwanza: Groq/OpenAI wanachukua nafasi. Kosa katikati ya jibu: linatupwa
+        (mpigaji ataonyesha sehemu iliyopo na asihifadhi jibu)."""
+        ndani = self._kamusi_ya_ndani(neno, database)
+        if ndani:
+            yield ndani
+            return
+        ujumbe = self._ujumbe_wa_kamusi(neno)
+        kwanza = True
+        if self.gemini_client:
+            try:
+                with _pima_muda("kamusi: AI (mtiririko, hadi mwisho)"):
+                    for sehemu in self._mtiririko_wa_gemini(ujumbe[0]["content"], ujumbe[1]["content"], 0.2):
+                        yield (self._KICHWA_CHA_AI_YA_KAMUSI + sehemu) if kwanza else sehemu
+                        kwanza = False
+                return
+            except Exception as e:
+                logger.warning("chakata_kamusi_kuu_mtiririko imeshindwa: %s: %s", type(e).__name__, str(e)[:120])
+                if not kwanza:
+                    raise   # sehemu imeshaonyeshwa: usichanganye na mtoa huduma mwingine
+        with _pima_muda("kamusi: AI (akiba bila Gemini)"):
+            yaliyomo = (self._piga_mnyororo_bila_gemini(ujumbe, 0.2, HARAKA_OAI_TIMEOUT_S) if self.gemini_client
+                        else self._jibu(ujumbe, 0.2, haraka=True))
+        yield f"{self._KICHWA_CHA_AI_YA_KAMUSI}{yaliyomo}"
 
     def zalisha_dataset_ya_kuuza(self, maandishi_chanzo: str, chanzo: str = "Kiingereza", lengo: str = "Kiswahili", muktadha: str = "Kawaida") -> Optional[Dict[str, Any]]:
         """Huzalisha rekodi ya dataset iliyohakikiwa kisarufi kwa kutumia Gemini kwanza."""
