@@ -577,8 +577,7 @@ str_platform.markdown(
     unsafe_allow_html=True)
 str_platform.markdown(
     f"<p style='text-align: center; color: #94A3B8; font-size: 14px; font-weight: 700; "
-    f"margin-top: 5px; letter-spacing: {_LS3};'>{html.escape(tr('tagline_service'))} \u2022 "
-    f"THE AUTONOMOUS BIOMIMETIC WEB APPLICATION</p>",
+    f"margin-top: 5px; letter-spacing: {_LS3};'>{html.escape(tr('tagline_service'))}</p>",
     unsafe_allow_html=True)
 str_platform.write("---")
 
@@ -678,11 +677,10 @@ def onyesha_salio():
         """
     else:
         baki = _salio_la_maneno()
-        salio_lebo = html.escape(tr("free_balance"))
-        salio_maneno = html.escape(tr("words_unit"))
+        salio = html.escape(tr("free_left", baki=baki))
         kodi = f"""
         <div style='background: linear-gradient(135deg, #1E293B 0%, #0F172A 100%); border: 2px solid #D97706; padding: 14px 18px; border-radius: 14px; margin-bottom: 20px; box-shadow: 0 10px 25px rgba(217,119,6,0.15);'>
-            <p style='color: #F59E0B; font-size: 14px; margin: 0; text-align: center;'>\U0001F381 <b>{salio_lebo}:</b> {baki}/600 {salio_maneno}</p>
+            <p style='color: #F59E0B; font-size: 14px; margin: 0; text-align: center;'>\U0001F381 <b>{salio}</b></p>
         </div>
         """
     rada_nafasi.markdown("".join(l.strip() for l in kodi.splitlines()), unsafe_allow_html=True)
@@ -748,11 +746,11 @@ if ni_premium:
         str_platform.session_state.pop("_premium_cache", None)
         str_platform.rerun()
 else:
-    with str_platform.sidebar.expander("\U0001F48E Tayari una Premium? Ingia"):
+    with str_platform.sidebar.expander(tr("login_box")):
         with str_platform.form("premium_login_form", clear_on_submit=False):
-            _pu = str_platform.text_input("Username", key="premium_login_u")
-            _pp = str_platform.text_input("Password", type="password", key="premium_login_p")
-            _tuma = str_platform.form_submit_button("Ingia")
+            _pu = str_platform.text_input(tr("login_user"), key="premium_login_u")
+            _pp = str_platform.text_input(tr("login_pass"), type="password", key="premium_login_p")
+            _tuma = str_platform.form_submit_button(tr("login_btn"))
         if _tuma:
             _kosa = _ingia_premium(_pu, _pp)
             if _kosa:
@@ -845,14 +843,20 @@ def _onyesha_precheck(pc):
     c3.button(tr("pc_cancel"), on_click=_pc_ghairi, key="pc_btn_ghairi")
 
 
+def _salio_limeisha():
+    str_platform.error(tr("balance_over"))
+    str_platform.link_button(tr("pay_btn"), url=f"{APP_URL}/dashboard", type="primary",
+                             use_container_width=True)
+
+
 if "mhariri" in chaguo_menyu:
     str_platform.markdown(
         f"<h3 style='color: #D97706;'>{html.escape(tr('title_mhariri'))}</h3>",
         unsafe_allow_html=True)
 
     if maneno_yaliyobaki <= 0:
-        str_platform.error(tr("balance_over"))
-    else:
+        _salio_limeisha()
+    if maneno_yaliyobaki > 0 or str_platform.session_state.get("pro_matokeo"):
         try:
             # Ukaguzi wa pili (kabla ya kunakili) umo ndani ya mhariri_pro_ui (hautozwi salio)
             matokeo_pro = mhariri_pro_ui.onyesha_mhariri_pro(
@@ -954,7 +958,7 @@ elif "mtafsiri" in chaguo_menyu:
     heabu_maneno_t = hesabu_maneno(maandishi_t)
 
     if maneno_yaliyobaki <= 0:
-        str_platform.error(tr("balance_over"))
+        _salio_limeisha()
     else:
         kagua_kwanza = str_platform.checkbox(
             tr("precheck_checkbox"), value=True, key="tr_precheck_v15",
