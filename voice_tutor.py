@@ -104,6 +104,18 @@ _STT_OVERRIDE = _setting("VT_STT_MODEL", "")
 TTS_MODEL = _setting("VT_TTS_MODEL", "gemini-3.1-flash-tts-preview")
 
 
+def _sekunde(name, default):
+    try:
+        return max(5.0, float(_setting(name, str(default))))
+    except ValueError:
+        return float(default)
+
+
+VT_TEXT_TIMEOUT_S = _sekunde("VT_TEXT_TIMEOUT_S", 30)   # zamu ya mwalimu (sauti ndani, JSON nje)
+VT_TTS_TIMEOUT_S = _sekunde("VT_TTS_TIMEOUT_S", 40)     # sauti moja ya TTS
+VT_CLIENT_TIMEOUT_S = 90                                # kikomo cha juu cha mteja wenyewe
+
+
 def _text_model():
     """Modeli ya maandishi: Secret VT_TEXT_MODEL, kisha ile ya app mwenyeji (text_model=), kisha chaguo-msingi."""
     return _TEXT_OVERRIDE or st.session_state.get("vt_text_model") or DEFAULT_TEXT_MODEL
@@ -187,7 +199,30 @@ def _find_key(explicit=None):
 
 @st.cache_resource
 def _client_for(key: str):
-    return genai.Client(api_key=key)
+    try:
+        return genai.Client(api_key=key, http_options=types.HttpOptions(timeout=int(VT_CLIENT_TIMEOUT_S * 1000)))
+    except Exception:  # noqa: BLE001 - toleo la SDK lisilo na HttpOptions: mteja wa kawaida
+        return genai.Client(api_key=key)
+
+
+def _pima_imewashwa():
+    return str(_setting("VT_PIMA", "") or "").strip().lower() in ("1", "true", "yes", "ndiyo")
+
+
+def _andika_muda(hatua, mwanzo, **maelezo):
+    """Andika muda wa hatua (ms) kwenye logi ya seva pale Secret VT_PIMA = "1".
+    Hakuna maandishi wala sauti ya mtumiaji: ni hatua, milisekunde na idadi tu."""
+    if _pima_imewashwa():
+        ziada = " ".join(f"{k}={v}" for k, v in maelezo.items())
+        print(f"[muda] {hatua}: {(time.perf_counter() - mwanzo) * 1000:.0f} ms" + (f" ({ziada})" if ziada else ""))
+
+
+def _http(muda_s):
+    """HttpOptions ya ombi moja (timeout kwa milisekunde), au None kama SDK haina."""
+    try:
+        return types.HttpOptions(timeout=int(muda_s * 1000))
+    except Exception:  # noqa: BLE001
+        return None
 
 
 def _client():
@@ -244,8 +279,14 @@ def _config_ya_haraka(model: str, **kwargs):
     return types.GenerateContentConfig(**kwargs)
 
 
-def _piga_gemini_haraka(model: str, contents, **kwargs):
-    """Ombi la Gemini kwa config ya haraka; likikataliwa kwa sababu ya 'thinking', rudia bila hiyo."""
+def _piga_gemini_haraka(model: str, contents, muda_s=None, **kwargs):
+    """Ombi la Gemini kwa config ya haraka; likikataliwa kwa sababu ya 'thinking', rudia bila hiyo.
+    muda_s: kikomo cha muda wa ombi hili (sekunde)."""
+    if muda_s and "http_options" not in kwargs:
+        h = _http(muda_s)
+        if h is not None:
+            kwargs["http_options"] = h
+
     def call():
         try:
             return _client().models.generate_content(model=model, contents=contents,
@@ -366,6 +407,14 @@ def _system_prompt(target_name: str, level_name: str, scenario_name: str, native
                 'word to practise, or praise>"}; otherwise null.\n')
 
     coach_txt = _coach_block(coach, target, native)
+    if (coach or {}).get("want_translation", True):
+        translation_rule = (
+            f'"translation": a full {native} translation of "say". Translate everything into {native}; when you keep a '
+            f'{target} phrase the learner must say, put it in double quotes followed by its {native} meaning in '
+            'parentheses, e.g. Unaweza kusema: "Yes, I have animals" (Ndiyo, nina wanyama).\n')
+    else:
+        translation_rule = ('"translation": always "" (the learner has switched translations off; '
+                            'write nothing here).\n')
     roman_keys = ""
     if target_name in LUGHA_ZISIZO_ZA_KILATINI:
         roman_keys = (
@@ -396,10 +445,9 @@ Return ONLY a JSON object with exactly these keys:
 {heard}"spoken": the language the learner's last message is mostly in: "native" ({native}), "target" ({target}) or "mixed".
 "intent": "question" or "practice".
 "answer": if intent is "question", a clear answer written in natural, fluent, grammatical {native}, exactly as a native {native}-speaking teacher would write it (no word-for-word or awkward phrasing), 1 to 3 short sentences, no markdown. Put every {target} word or phrase inside double quotes, for example: Kusema "njoo tule" kwa Kiingereza, unasema "Come, let's eat." Otherwise "".
-"answer_spoken": the same answer rewritten to be read aloud by a {native} voice: {native} only, with NO {target} words at all. Explain the meaning and refer the learner to the example that follows instead of saying the {target} words. "" if intent is "practice".
+"answer_spoken": ONLY when intent is "question" AND "answer" contains {target} words or phrases in double quotes: the same answer rewritten to be read aloud by a {native} voice, {native} only, with NO {target} words at all (explain the meaning and refer the learner to the example that follows). In every other case "": an "answer" without quoted {target} words is read aloud exactly as it is, so never repeat it here.
 "say": what you say aloud, in {target} only; unless word_only is true (then ONLY the single word), 1 to 3 short natural spoken sentences, no emojis, no markdown, ending with one simple question. If intent is "question", give one short {target} example related to your answer and invite the learner to try saying it.
-"translation": a full {native} translation of "say". Translate everything into {native}; when you keep a {target} phrase the learner must say, put it in double quotes followed by its {native} meaning in parentheses, e.g. Unaweza kusema: "Yes, I have animals" (Ndiyo, nina wanyama).
-"correction": if intent is "practice" and the learner's {target} had a mistake, the corrected sentence in {target}; otherwise "".
+{translation_rule}"correction": if intent is "practice" and the learner's {target} had a mistake, the corrected sentence in {target}; otherwise "".
 "tip": if there was a mistake, one short {native} sentence explaining it; otherwise "".
 "repeat_target": see above; a {target} phrase or "".
 "repeat_meaning": the {native} meaning of "repeat_target", or "".
@@ -538,8 +586,8 @@ def _tutor_turn(msgs, target_name, level_name, scenario_name, opening=False, cha
     else:
         contents = _to_contents(msgs, opening=opening)
 
-        raw = _piga_gemini_haraka(_text_model(), contents, system_instruction=system, temperature=0.7,
-                                  response_mime_type="application/json").text or ""
+        raw = _piga_gemini_haraka(_text_model(), contents, muda_s=VT_TEXT_TIMEOUT_S, system_instruction=system,
+                                  temperature=0.7, response_mime_type="application/json").text or ""
     turn = _parse_turn(raw)
     _apply_intent(turn, forced_intent)
     if not turn["say"] and not turn["answer"]:
@@ -576,8 +624,8 @@ def _audio_turn(wav: bytes, msgs, target_name, level_name, scenario_name, native
         types.Part.from_bytes(data=wav, mime_type=_audio_format(wav)),
     ]))
 
-    jibu = _piga_gemini_haraka(_stt_model(), contents, system_instruction=system, temperature=0.5,
-                               response_mime_type="application/json")
+    jibu = _piga_gemini_haraka(_stt_model(), contents, muda_s=VT_TEXT_TIMEOUT_S, system_instruction=system,
+                               temperature=0.5, response_mime_type="application/json")
     raw = jibu.text or ""
     if not _ni_json_ya_zamu(raw):
         raise RuntimeError("Gemini ilirudisha jibu tupu au lisilo JSON kamili.")   # njia ya akiba itatumika
@@ -616,6 +664,7 @@ def _default_speak(text: str, language_name: str, voice: str, pace: str) -> byte
             contents=f"Say {style} in {accent}: {text}",
             config=types.GenerateContentConfig(
                 response_modalities=["AUDIO"],
+                http_options=_http(VT_TTS_TIMEOUT_S),
                 speech_config=types.SpeechConfig(
                     voice_config=types.VoiceConfig(
                         prebuilt_voice_config=types.PrebuiltVoiceConfig(voice_name=voice)
@@ -623,7 +672,9 @@ def _default_speak(text: str, language_name: str, voice: str, pace: str) -> byte
                 ),
             ),
         )
+    t0 = time.perf_counter()
     resp = _retry(call)
+    _andika_muda("tts", t0, lugha=LANGS[language_name], herufi=len(text))
     part = resp.candidates[0].content.parts[0]
     return _to_wav(part.inline_data.data, getattr(part.inline_data, "mime_type", ""))
 
@@ -809,10 +860,14 @@ def _sema_salama(speak, *args):
 
 def _tengeneza_sauti(speak, say, kusomwa, target_name, native_name, voice, pace, pace_opts, word_only):
     """Sauti za jibu moja. Inarudisha (audio, audio_answer, imeshindwa)."""
+    t0 = time.perf_counter()
     kasi_ya_maelezo = "Kawaida" if "Kawaida" in pace_opts else pace
     # Sauti mbili zinatengenezwa kwa wakati mmoja (si moja baada ya nyingine): nusu ya muda wa kusubiri
     kazi_ya_maelezo = (_anza_kwa_nyuma(speak, kusomwa, native_name, voice, kasi_ya_maelezo)
                        if kusomwa else None)
+    # Neno moja: toleo la polepole nalo linaanza sasa hivi, si baada ya zile mbili (hapo awali ilikuwa mfuatano)
+    pole = "Polepole" if "Polepole" in pace_opts else pace
+    kazi_pole = _anza_kwa_nyuma(speak, say, target_name, voice, pole) if (word_only and say) else None
     audio = _sema_salama(speak, say, target_name, voice, pace) if say else None
     audio_answer = _matokeo_ya_nyuma(kazi_ya_maelezo) or None
     imeshindwa = bool((say and not audio) or (kusomwa and not audio_answer))
@@ -823,11 +878,12 @@ def _tengeneza_sauti(speak, say, kusomwa, target_name, native_name, voice, pace,
             audio, audio_answer = moja, None
     if word_only and audio:
         # Mwalimu wa kibinadamu: neno polepole, kituo, kisha kwa kasi ya kawaida
-        pole = "Polepole" if "Polepole" in pace_opts else pace
-        sauti_pole = _sema_salama(speak, say, target_name, voice, pole)
+        sauti_pole = _matokeo_ya_nyuma(kazi_pole)
         moja = _unganisha_wav([sauti_pole, audio], kimya_s=0.9)   # None: sauti ya kawaida inabaki
         if moja:
             audio = moja
+    _andika_muda("sauti (zote)", t0, klipu=int(bool(audio)) + int(bool(audio_answer)), neno_moja=bool(word_only),
+                 imeshindwa=bool(imeshindwa))
     return audio, audio_answer, imeshindwa
 
 
@@ -936,13 +992,16 @@ def _run_turn(inp, msgs, target_name, level_name, scenario_name, native_name, ra
             status.update(label=t)
 
     if inp.get("opening"):
-        return "", _tutor_turn(msgs, target_name, level_name, scenario_name, opening=True,
-                               chat_fn=chat_fn, native_name=native_name, coach=coach), False
+        turn = _tutor_turn(msgs, target_name, level_name, scenario_name, opening=True,
+                           chat_fn=chat_fn, native_name=native_name, coach=coach)
+        turn["njia"] = "maandishi"
+        return "", turn, False
 
     if inp.get("text"):
         turn = _tutor_turn(msgs + [{"role": "user", "content": inp["text"]}], target_name, level_name,
                            scenario_name, chat_fn=chat_fn, native_name=native_name, forced_intent=forced_intent,
                            coach=coach)
+        turn["njia"] = "maandishi"
         return inp["text"], turn, False
 
     wav = inp["wav"]
@@ -951,6 +1010,7 @@ def _run_turn(inp, msgs, target_name, level_name, scenario_name, native_name, ra
         label("Mwalimu anakusikiliza...")
         turn = _audio_turn(wav, msgs, target_name, level_name, scenario_name, native_name,
                            forced_intent=forced_intent, rate_pron=rate_pron, coach=coach)
+        turn["njia"] = "sauti-moja-kwa-moja"
         return turn["heard"], turn, True
     except _HakunaSauti:
         raise   # hakuna sauti inayoeleweka: mwambie mwanafunzi arudie
@@ -973,6 +1033,7 @@ def _run_turn(inp, msgs, target_name, level_name, scenario_name, native_name, ra
                        coach=coach)
     if rate_pron and turn["intent"] == "practice":
         turn["pron"] = _rate_pronunciation(wav, user_text, target_name, native_name)
+    turn["njia"] = "akiba"
     return user_text, turn, True
 
 
@@ -1099,6 +1160,7 @@ def render_voice_tutor(speak_fn=None, allow_turn=None, usage_hook=None, api_key=
             ss.vt_mic_n += 1
             st.rerun()
         try:
+            t_zamu = time.perf_counter()
             with st.status("Mwalimu anakusikiliza...", expanded=False) as status:
                 # Nakala za muda: ukirekebisha nia, zamu ya zamani haihesabiwi na coach ni ya kabla yake
                 hist_msingi = ss.vt_history[:-2] if forced else ss.vt_history
@@ -1108,14 +1170,13 @@ def render_voice_tutor(speak_fn=None, allow_turn=None, usage_hook=None, api_key=
                 user_text, turn, heard = _run_turn(
                     inp, msgs, target_name, level_name, scenario_name, native_name, rate_pron,
                     chat_fn, transcribe_fn, forced_intent=forced, status=status,
-                    coach=dict(coach, learner_name=learner_name))
+                    coach=dict(coach, learner_name=learner_name, want_translation=bool(show_tr)))
                 _safisha_kiswahili(turn, target_name, native_name)
-                status.update(label="Mwalimu anaongea...")
+                _andika_muda("mwalimu (maandishi tayari)", t_zamu, njia=turn.get("njia", "?"), nia=turn["intent"],
+                             kutoka_sauti=bool(inp.get("wav")))
                 kusomwa = (_maandishi_ya_kusomwa(turn)
                            if turn["intent"] == "question" and not turn.get("word_only") else "")
-                audio, audio_answer, sauti_imeshindwa = _tengeneza_sauti(
-                    speak, turn["say"], kusomwa if speak_answer else "", target_name, native_name,
-                    voice, pace, pace_opts, turn.get("word_only"))
+                # Maandishi yanaonekana mara moja; sauti inatengenezwa baada ya hapo (angalia "sauti_inasubiri")
                 status.update(label="Tayari", state="complete")
 
             # ---- Jibu jipya limepatikana: sasa ndipo somo linabadilishwa
@@ -1146,9 +1207,10 @@ def render_voice_tutor(speak_fn=None, allow_turn=None, usage_hook=None, api_key=
                 "say_roman": turn.get("say_roman", ""),
                 "repeat_roman": turn.get("repeat_roman", ""),
                 "alisomwa": kusomwa if speak_answer else "",   # maelezo yaliyosomwa kwa sauti (lugha yako)
-                "audio": audio,
-                "audio_answer": audio_answer,
-                "sauti_imeshindwa": sauti_imeshindwa,
+                "audio": None,
+                "audio_answer": None,
+                "sauti_imeshindwa": False,
+                "sauti_inasubiri": bool(turn["say"] or (kusomwa if speak_answer else "")),
                 "kusomwa": kusomwa if speak_answer else "",     # kwa kitufe cha kujaribu sauti tena
                 "lugha_ya_maelezo": native_name,
                 "word_only": bool(turn.get("word_only")),
@@ -1257,6 +1319,19 @@ def render_voice_tutor(speak_fn=None, allow_turn=None, usage_hook=None, api_key=
                         maana = f" _({m['repeat_meaning']})_" if m.get("repeat_meaning") else ""
                         roman = f" · 🔤 {m['repeat_roman']}" if m.get("repeat_roman") else ""
                         st.markdown(f"🔁 **Sasa wewe sema:** {m['repeat_target']}{roman}{maana}")
+                    if m.get("sauti_inasubiri") and i == last:
+                        # Maandishi yote yameshaonyeshwa juu; sasa tengeneza sauti, kisha ionyeshwe na ichezwe yenyewe
+                        with st.spinner("Natengeneza sauti..."):
+                            sauti, sauti_ya_jibu, imeshindwa = _tengeneza_sauti(
+                                speak, m["content"], m.get("kusomwa", ""), target_name,
+                                m.get("lugha_ya_maelezo", native_name), voice, pace, pace_opts,
+                                m.get("word_only"))
+                        m["audio"], m["audio_answer"] = sauti, sauti_ya_jibu
+                        m["sauti_imeshindwa"], m["sauti_inasubiri"] = imeshindwa, False
+                        ss.vt_autoplay = not imeshindwa
+                        st.rerun()
+                    elif m.get("sauti_inasubiri"):
+                        m["sauti_inasubiri"], m["sauti_imeshindwa"] = False, True   # zamu ilipita kabla sauti haijafika
                     if m.get("audio"):
                         _play(m["audio"], autoplay=play_now)
                     if m.get("sauti_imeshindwa"):
