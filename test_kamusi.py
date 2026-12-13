@@ -2,6 +2,7 @@
 Msimbo unachukuliwa kutoka app.py kwa exec (app.py yenyewe haiingizwi)."""
 import difflib
 import html
+import inspect
 import io
 import itertools
 import os
@@ -46,7 +47,7 @@ class UbongoBandia:
 def kamusi(tmp_path, monkeypatch):
     pd.DataFrame(safu_za_majaribio(), columns=SAFU).to_csv(tmp_path / "kamusi.csv", index=False)
     st = StreamlitBandia()
-    env = dict(os=os, io=io, re=re, time=time, itertools=itertools, difflib=difflib, html=html, pd=pd,
+    env = dict(os=os, io=io, re=re, time=time, itertools=itertools, difflib=difflib, html=html, inspect=inspect, pd=pd,
                requests=requests, str_platform=st, _secret=lambda n: None, tr=lambda k, **kw: k,
                __file__=str(tmp_path / "app.py"), ubongo=UbongoBandia(), database=object(),
                onyesha_jibu=lambda *a, **k: st.miito.append(("onyesha_jibu", a, k)),
@@ -102,12 +103,12 @@ def test_kupakia_kukishindwa_hakurudiwi_ndani_ya_sekunde_60(kamusi, tmp_path):
         simu["n"] += 1
         return asili()
     kamusi["_soma_kamusi_csv"] = hesabu
-    kamusi["_KAMUSI_KOSA"].update(wakati=0.0, ujumbe=None)
+    kamusi["_hifadhi_ya_kamusi"]()["kosa"].update(wakati=0.0, ujumbe=None)
     for _ in range(5):
         r, kosa = kamusi["tafuta_kwenye_kamusi_csv"]("kitabu")
         assert r is None and kosa
     assert simu["n"] == 1
-    kamusi["_KAMUSI_KOSA"]["wakati"] -= 61
+    kamusi["_hifadhi_ya_kamusi"]()["kosa"]["wakati"] -= 61
     kamusi["tafuta_kwenye_kamusi_csv"]("kitabu")
     assert simu["n"] == 2
 
@@ -143,7 +144,7 @@ def test_kitufe_cha_AI_kinatiririsha_na_kuhifadhi(kamusi):
     assert st.session_state["kamusi_ai_kwa"] == "kitbu"
     kamusi["_onyesha_utafutaji_wa_kamusi"]("kitbu")                    # rerun baada ya kubonyeza
     assert ub.simu == 1 and len(st.nafasi[-1].markdown.call_args_list) == 2   # kipande cha kwanza + cha pili
-    assert kamusi["_KAMUSI_AI"]["kitbu"][1] == "Maana ya neno"
+    assert kamusi["_hifadhi_ya_kamusi"]()["ai"]["kitbu"][1] == "Maana ya neno"
     kamusi["_onyesha_utafutaji_wa_kamusi"]("kitbu")                    # rerun nyingine: kutoka cache
     assert ub.simu == 1 and kuna(st, "onyesha_jibu")
 
@@ -158,7 +159,7 @@ def test_AI_ikishindwa_haijirudii_kila_rerun(kamusi):
     kamusi["ubongo"].kosa = RuntimeError("503")
     kamusi["_onyesha_utafutaji_wa_kamusi"]("qqqqqq")
     assert st.session_state["kamusi_ai_imeshindwa"] == "qqqqqq" and kuna(st, "hitilafu")
-    assert "qqqqqq" not in kamusi["_KAMUSI_AI"]                       # kosa halihifadhiwi
+    assert "qqqqqq" not in kamusi["_hifadhi_ya_kamusi"]()["ai"]                       # kosa halihifadhiwi
     kamusi["_onyesha_utafutaji_wa_kamusi"]("qqqqqq")                   # rerun: hakuna simu mpya
     assert kamusi["ubongo"].simu == 1 and "kam_jaribu_tena" in [k["key"] for _, k in st.vitufe()]
     st.bonyeza("kam_jaribu_tena")
