@@ -2,6 +2,7 @@ import streamlit as str_platform
 import os
 import time
 import difflib
+import inspect
 import itertools
 import io
 import wave
@@ -225,7 +226,13 @@ try:
 except ValueError:
     KAMUSI_TTL_S = 1800
 KAMUSI_SUBIRI_BAADA_YA_KOSA_S = 60   # kamusi ikishindwa kupakiwa, usijaribu tena kila utafutaji (kila jaribio linaweza kuchukua sekunde 10)
-_KAMUSI_KOSA = {"wakati": 0.0, "ujumbe": None}
+
+
+@str_platform.cache_resource(show_spinner=False)
+def _hifadhi_ya_kamusi():
+    """Hali inayodumu kati ya rerun na kati ya watumiaji. app.py ni script KUU ya Streamlit: inaendeshwa upya
+    kila rerun, kwa hiyo dict za kiwango cha moduli zingeanza tupu kila mara. cache_resource inarudisha kitu kilekile."""
+    return {"ai": {}, "kosa": {"wakati": 0.0, "ujumbe": None}}
 
 
 class _KielelezoChaKamusi:
@@ -292,14 +299,15 @@ def _kielelezo_cha_kamusi():
 
 def _pata_kielelezo():
     """(kielelezo, None) au (None, kosa). Baada ya kosa, jibu la kosa linarudiwa kwa sekunde chache bila kupiga mtandao."""
-    if _KAMUSI_KOSA["ujumbe"] and time.monotonic() - _KAMUSI_KOSA["wakati"] < KAMUSI_SUBIRI_BAADA_YA_KOSA_S:
-        return None, _KAMUSI_KOSA["ujumbe"]
+    kosa_la_awali = _hifadhi_ya_kamusi()["kosa"]
+    if kosa_la_awali["ujumbe"] and time.monotonic() - kosa_la_awali["wakati"] < KAMUSI_SUBIRI_BAADA_YA_KOSA_S:
+        return None, kosa_la_awali["ujumbe"]
     try:
         k = _kielelezo_cha_kamusi()
     except RuntimeError as e:
-        _KAMUSI_KOSA.update(wakati=time.monotonic(), ujumbe=str(e))
+        kosa_la_awali.update(wakati=time.monotonic(), ujumbe=str(e))
         return None, str(e)
-    _KAMUSI_KOSA["ujumbe"] = None
+    kosa_la_awali["ujumbe"] = None
     return k, None
 
 
@@ -377,6 +385,13 @@ def pendekeza_maneno_ya_kamusi(neno, idadi=3):
     return [] if kosa else k.pendekeza(neno, idadi)
 
 
+try:
+    # 'border' ipo kwenye st.form ya matoleo mapya tu; toleo la zamani likiikosa, tunaacha mpaka wa kawaida
+    _ARG_ZA_FOMU = {"border": False} if "border" in inspect.signature(str_platform.form).parameters else {}
+except (TypeError, ValueError):
+    _ARG_ZA_FOMU = {}
+
+
 def _tr_au(kitufe, kawaida):
     """tr(kitufe), au maandishi ya Kiswahili kama ufunguo bado haupo kwenye faili za lugha."""
     try:
@@ -397,7 +412,7 @@ def _andika_muda(hatua, mwanzo):
 
 KAMUSI_AI_TTL_S = 3600
 KAMUSI_AI_MAX = 500
-_KAMUSI_AI = {}   # neno -> (wakati, jibu); inashirikiwa na watumiaji wote wa mchakato huu. Makosa hayahifadhiwi.
+# Majibu ya AI: _hifadhi_ya_kamusi()["ai"] = {neno: (wakati, jibu)}, yanashirikiwa na watumiaji wote. Makosa hayahifadhiwi.
 
 
 def _chagua_pendekezo(neno):
@@ -427,7 +442,8 @@ def _jibu_la_ai_la_kamusi(neno):
         str_platform.button(_tr_au("dict_retry", "Jaribu tena"), key="kam_jaribu_tena",
                             on_click=_jaribu_tena_ai_ya_kamusi, args=(neno,))
         return
-    hit = _KAMUSI_AI.get(neno)
+    hifadhi_ya_ai = _hifadhi_ya_kamusi()["ai"]
+    hit = hifadhi_ya_ai.get(neno)
     if hit and time.monotonic() - hit[0] < KAMUSI_AI_TTL_S:
         onyesha_jibu(hit[1], **rangi)
         return
@@ -448,9 +464,9 @@ def _jibu_la_ai_la_kamusi(neno):
         ss["kamusi_ai_imeshindwa"] = neno
         onyesha_hitilafu("kutafuta kwenye kamusi", e)
     if kamili and maandishi.strip():
-        _KAMUSI_AI[neno] = (time.monotonic(), maandishi)
-        while len(_KAMUSI_AI) > KAMUSI_AI_MAX:
-            _KAMUSI_AI.pop(next(iter(_KAMUSI_AI)))
+        hifadhi_ya_ai[neno] = (time.monotonic(), maandishi)
+        while len(hifadhi_ya_ai) > KAMUSI_AI_MAX:
+            hifadhi_ya_ai.pop(next(iter(hifadhi_ya_ai)))
     _andika_muda("kamusi: AI hadi mwisho", mwanzo)
 
 
@@ -1066,7 +1082,7 @@ elif "kamusi" in chaguo_menyu:
     str_platform.markdown(
         f"<h3 style='color: #D97706;'>{html.escape(tr('title_kamusi'))}</h3>",
         unsafe_allow_html=True)
-    with str_platform.form("kamusi_fomu", border=False):
+    with str_platform.form("kamusi_fomu", **_ARG_ZA_FOMU):
         msamiati = str_platform.text_input(tr("dict_input"), key="kamusi_input_v14_clean", max_chars=100)
         _kamusi_tuma = str_platform.form_submit_button(tr("dict_search_btn"))
     if _kamusi_tuma and msamiati.strip():
