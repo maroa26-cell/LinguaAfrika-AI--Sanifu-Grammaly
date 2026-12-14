@@ -34,7 +34,8 @@ _MSINGI = (
 
 
 def _toa_muhtasari(jibu):
-    """Toa maandishi ya muhtasari kutoka kwa jibu la AI (dict, JSON au maandishi ya kawaida)."""
+    """Andika maandishi ya kawaida bila alama za Markdown (bila **, # wala *). Kwa vidokezo tumia •.\n"
+    'Jibu kwa JSON tu: maandishi ya muhtasari kutoka kwa jibu la AI (dict, JSON au maandishi ya kawaida)."""
     if not isinstance(jibu, dict):
         t = re.sub(r"^```(?:json)?\s*|\s*```$", "", str(jibu or "").strip())
         try:
@@ -45,6 +46,15 @@ def _toa_muhtasari(jibu):
         return ""
     m = jibu.get("muhtasari")
     return m.strip() if isinstance(m, str) else ""
+
+
+def _ondoa_alama(t):
+    """Kisanduku cha maandishi hakisomi Markdown: ondoa **, # na badili vidokezo vya * / - kuwa •."""
+    t = re.sub(r"\*\*(.+?)\*\*", r"\1", t)
+    t = re.sub(r"__(?=\S)(.+?)(?<=\S)__", r"\1", t)
+    t = re.sub(r"(?m)^[ \t]*#{1,6}[ \t]+", "", t)
+    t = re.sub(r"(?m)^([ \t]*)[*+-][ \t]+", "\\1• ", t)
+    return t.strip()
 
 
 def onyesha_muhtasari(maandishi, piga_ai, ufunguo):
@@ -64,7 +74,8 @@ def onyesha_muhtasari(maandishi, piga_ai, ufunguo):
     if st.button("Fupisha", type="primary", disabled=chaguo is None, key=f"mhts_{ufunguo}_btn"):
         with st.spinner("Inafupisha..."):
             try:
-                jibu = _toa_muhtasari(piga_ai(_MSINGI + _CHAGUO[chaguo], f"<matini>\n{maandishi}\n</matini>"))
+                jibu = _ondoa_alama(_toa_muhtasari(
+                    piga_ai(_MSINGI + _CHAGUO[chaguo], f"<matini>\n{maandishi}\n</matini>")))
                 if not jibu:
                     raise ValueError("AI imerudisha jibu tupu")
                 st.session_state[hifadhi] = (alama, jibu)
