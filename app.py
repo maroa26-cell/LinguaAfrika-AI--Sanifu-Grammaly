@@ -23,6 +23,7 @@ import auth_2fa
 import mhariri
 import mhariri_pro_ui
 import muhtasari
+import muhtasari_sauti
 import sarufi_bridge
 import skin_appearance
 import ukaguzi_wa_pili
@@ -1138,6 +1139,7 @@ elif "sauti" in chaguo_menyu:
             aina_sauti = getattr(audio_file, "type", None) or "audio/wav"
             str_platform.audio(audio_file.getvalue(), format=aina_sauti)
             if str_platform.button(tr("whisper_btn"), key="zindua_whisper_v3_btn"):
+                str_platform.session_state.pop("imla_tab_matokeo", None)
                 res_sauti = None
                 injini_za_imla = []
                 makosa_za_imla = []
@@ -1177,14 +1179,21 @@ elif "sauti" in chaguo_menyu:
                     res_sauti = None
                     onyesha_hitilafu("kuandika imla", e)
                 if res_sauti:
-                    str_platform.success(tr("dictation_complete"))
-                    if injini_za_imla:
-                        str_platform.caption(tr("imla_engine", injini=", ".join(injini_za_imla)))
-                    if makosa_za_imla:
-                        str_platform.caption("\u26A0\uFE0F " + " | ".join(makosa_za_imla))
-                    onyesha_jibu(res_sauti)
-                    str_platform.download_button(tr("download_notes"), weka_alama(res_sauti),
-                                                file_name="imla_notes.txt", key="pakua_imla_notes")
+                    # Hifadhi ili matini isipotee app inapo-rerun (mfano mteja akichagua aina ya muhtasari)
+                    str_platform.session_state["imla_tab_matokeo"] = {
+                        "matini": res_sauti, "injini": injini_za_imla, "makosa": makosa_za_imla}
+
+        _imla = str_platform.session_state.get("imla_tab_matokeo")
+        if _imla:
+            str_platform.success(tr("dictation_complete"))
+            if _imla["injini"]:
+                str_platform.caption(tr("imla_engine", injini=", ".join(_imla["injini"])))
+            if _imla["makosa"]:
+                str_platform.caption("\u26A0\uFE0F " + " | ".join(_imla["makosa"]))
+            onyesha_jibu(_imla["matini"])
+            str_platform.download_button(tr("download_notes"), weka_alama(_imla["matini"]),
+                                        file_name="imla_notes.txt", key="pakua_imla_notes")
+            muhtasari_sauti.onyesha_muhtasari(_imla["matini"], piga_ai=_piga_ai, ufunguo="imla")
 
     with t_youtube:
         youtube_imla.onyesha_youtube_imla(
@@ -1193,6 +1202,12 @@ elif "sauti" in chaguo_menyu:
             tafsiri_fn=_tafsiri_ya_video,
             ni_premium=ni_premium,
         )
+        # Muhtasari wa matini ya video (inayotumia marekebisho ya mteja kwenye kisanduku)
+        _yt = str_platform.session_state.get("yt_imla_yt_matokeo")
+        if _yt:
+            muhtasari_sauti.onyesha_muhtasari(
+                str_platform.session_state.get("yt_imla_yt_eneo") or _yt["mhariri"],
+                piga_ai=_piga_ai, ufunguo="youtube")
 
     with t_jifunze:
         # --- Mwalimu wa Sauti (mazungumzo ya kuongea): inatumia injini za CerebralCortex na salio la maneno ---
