@@ -27,6 +27,13 @@ import streamlit.components.v1 as components
 
 from i18n import t as T, tafsiri_maelezo
 
+# Ukaguzi wa kina wa tafsiri (hiari). Ukikosekana, ukaguzi wa jumla unatumika.
+try:
+    import ukaguzi_wa_tafsiri as _uwt
+except Exception as e:  # noqa: BLE001
+    print(f"[ukaguzi_wa_pili] ukaguzi_wa_tafsiri haipatikani: {type(e).__name__}: {e}")
+    _uwt = None
+
 # --- Alama ya chanzo kwa watumiaji wa bure -------------------------------------------------
 # app.py huweka st.session_state["alama_ya_chanzo"] kila ombi: maandishi ya alama kwa mtumiaji wa bure,
 # au None kwa Premium. (session_state ni ya kipindi kimoja, kwa hiyo watumiaji hawachanganyikani.)
