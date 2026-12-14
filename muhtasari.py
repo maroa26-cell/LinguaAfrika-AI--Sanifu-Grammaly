@@ -387,6 +387,8 @@ def onyesha_muhtasari(maandishi, piga_ai=None, piga_ai_kina=None, ufunguo="muh",
     """
     st.markdown("---")
     st.markdown(f"**{T('muh_title')}**")
+    with st.popover(T("muh_guide_btn")):
+        st.markdown(T("muh_guide", n=MANENO_CHINI))
 
     if youtube_matini is None:
         chanzo = "Maandishi ya ukurasa huu"   # sehemu ya YouTube haipatikani (faili halipo)
