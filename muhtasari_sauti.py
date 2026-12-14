@@ -1,4 +1,3 @@
-
 """Muhtasari wa matini ndefu (Imla na Nakala, YouTube kuwa Maandishi).
 
 Matumizi (weka CHINI ya sehemu inayoonyesha matini):
@@ -8,6 +7,7 @@ piga_ai(system, ujumbe) ni _piga_ai ya app (inarudisha JSON).
 maandishi lazima yahifadhiwe kwenye st.session_state ili yabaki baada ya rerun.
 """
 import hashlib
+import io
 import json
 import re
 
@@ -61,6 +61,44 @@ def _ondoa_alama(t):
     return t.strip()
 
 
+def _ni_kichwa(mistari, i):
+    """Kichwa: mstari mfupi usioishia kwa alama, baada ya mstari mtupu (au wa kwanza), wenye maandishi mbele yake."""
+    m = mistari[i]
+    if len(m) > 90 or m.startswith("•") or re.match(r"\d+[.)]\s", m) or m.endswith((".", "?", "!", ":", ",", ";", "。", "؟")):
+        return False
+    return (i == 0 or not mistari[i - 1]) and any(mistari[i + 1:])
+
+
+def _tengeneza_word(matini):
+    """Hurudisha bytes za .docx, au None kama python-docx haipo."""
+    try:
+        from docx import Document
+        from docx.oxml.ns import qn
+    except ImportError:
+        print("[muhtasari] python-docx haipo: ongeza python-docx kwenye requirements.txt")
+        return None
+    matini = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f]", "", matini)   # XML haikubali herufi hizi
+    mistari = [m.strip() for m in matini.strip().splitlines()]
+    hati = Document()
+    for i, m in enumerate(mistari):
+        if not m:
+            continue
+        if _ni_kichwa(mistari, i):
+            aya = hati.add_heading(m, level=1 if i == 0 else 2)
+        elif m.startswith("•"):
+            aya = hati.add_paragraph(m.lstrip("• "), style="List Bullet")
+        else:
+            aya = hati.add_paragraph(m)
+        if re.search(r"[\u0600-\u06FF]", m):   # Kiarabu: kulia kwenda kushoto
+            pPr = aya._p.get_or_add_pPr()
+            pPr.insert_element_before(pPr.makeelement(qn("w:bidi"), {}), "w:spacing", "w:ind", "w:jc", "w:rPr")
+            for r in aya.runs:
+                r.font.rtl = True
+    faili = io.BytesIO()
+    hati.save(faili)
+    return faili.getvalue()
+
+
 def onyesha_muhtasari(maandishi, piga_ai, ufunguo):
     maandishi = str(maandishi or "").strip()
     idadi = len(maandishi.split())
@@ -92,9 +130,16 @@ def onyesha_muhtasari(maandishi, piga_ai, ufunguo):
         muhtasari = zamani[1]
         st.text_area("Muhtasari", muhtasari, height=260, label_visibility="collapsed",
                      key=f"mhts_{ufunguo}_eneo_{alama}")
-        c1, c2 = st.columns(2)
+        c1, c2, c3 = st.columns(3)
         with c1:
             kitufe_cha_kunakili_na_alama(muhtasari, f"mhts_{ufunguo}")
         with c2:
-            st.download_button("Pakua muhtasari", _na_alama(muhtasari), file_name="muhtasari.txt",
+            st.download_button("Pakua (.txt)", _na_alama(muhtasari), file_name="muhtasari.txt",
                                key=f"mhts_{ufunguo}_pakua")
+        word = _tengeneza_word(_na_alama(muhtasari))
+        if word:
+            with c3:
+                st.download_button(
+                    "Pakua kama Word (.docx)", word, file_name="muhtasari.docx",
+                    mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                    key=f"mhts_{ufunguo}_word")
