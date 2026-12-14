@@ -303,6 +303,21 @@ _STR = {
 # Vishikilizi kama {baki}, {maneno}, {lugha} lazima vibaki kama vilivyo.
 # ---------------------------------------------------------------------------
 _EXTRA_SW = {
+    "mst_title": "📝 Muhtasari",
+    "mst_guide_btn": "❓ Mwongozo",
+    "mst_guide": "**Matini isiwe pungufu ya maneno {n}.**\n\n1. Chagua lugha ya muhtasari unayoielewa zaidi.\n2. Chagua jinsi upangwe.\n3. Bonyeza kitufe cha kufupisha.\n4. Kagua marekebisho ya sarufi, kisha nakili au pakua.\n\nMuhtasari haukati salio la maneno.",
+    "mst_short": "Matini ina maneno {sasa}. Muhtasari unahitaji angalau maneno {n}.",
+    "mst_count": "Matini ina maneno {sasa}. Unaweza kuifupisha.",
+    "mst_lang": "Lugha ya muhtasari",
+    "mst_same": "Sawa na matini",
+    "mst_layout": "Muhtasari upangweje?",
+    "mst_organise": "Ipangwe vizuri kulingana na muktadha",
+    "mst_keep": "Ibaki na mpangilio ule ule",
+    "mst_go": "Fupisha",
+    "mst_wait": "Inafupisha...",
+    "mst_failed": "Muhtasari umeshindwa kwa sasa. Jaribu tena baadaye.",
+    "mst_txt": "Pakua (.txt)",
+    "mst_word": "Pakua kama Word (.docx)",
     "ed_steps": "**Jinsi ya kuanza:** 1. Bandika maandishi  2. Bonyeza **Kagua maandishi**  3. Chagua marekebisho, kisha nakili",
     "ed_example": "✨ Jaribu mfano",
     "ed_input": "Andika au bandika maandishi ya Kiswahili",
@@ -484,6 +499,21 @@ _EXTRA_SW = {
 }
 
 _EXTRA_EN = {
+    "mst_title": "📝 Summary",
+    "mst_guide_btn": "❓ How to use",
+    "mst_guide": "**The text needs at least {n} words.**\n\n1. Choose the summary language you understand best.\n2. Choose the layout.\n3. Press the summarise button.\n4. Check the grammar suggestions, then copy or download.\n\nSummaries do not use your word balance.",
+    "mst_short": "The text has {sasa} words. A summary needs at least {n} words.",
+    "mst_count": "The text has {sasa} words. You can summarise it.",
+    "mst_lang": "Summary language",
+    "mst_same": "Same as the text",
+    "mst_layout": "How should the summary be laid out?",
+    "mst_organise": "Organise it to suit the context",
+    "mst_keep": "Keep the original order",
+    "mst_go": "Summarise",
+    "mst_wait": "Summarising...",
+    "mst_failed": "The summary failed for now. Please try again later.",
+    "mst_txt": "Download (.txt)",
+    "mst_word": "Download as Word (.docx)",
     "ed_steps": "**How to start:** 1. Paste your text  2. Press **Check text**  3. Choose the corrections, then copy",
     "ed_example": "✨ Try an example",
     "ed_input": "Type or paste Swahili text",
@@ -700,14 +730,29 @@ def _debug() -> bool:
         return False
 
 
+_SAA_ZA_AFRIKA_MASHARIKI = {"Africa/Dar_es_Salaam", "Africa/Nairobi", "Africa/Kampala"}
+
+
+def _lugha_ya_mgeni() -> str:
+    """Mgeni asiye na ?lang: Afrika Mashariki anaanza na Kiswahili (simu na kompyuta nyingi huko ziko kwa
+    Kiingereza); kwingine ni lugha ya kivinjari chake kama tunayo."""
+    try:
+        if st.context.timezone in _SAA_ZA_AFRIKA_MASHARIKI:
+            return DEFAULT_LANG
+        code = str(st.context.locale or "").split("-")[0].lower()
+    except Exception:  # toleo la zamani la Streamlit halina st.context.locale
+        return DEFAULT_LANG
+    return code if code in LANGUAGES else DEFAULT_LANG
+
+
 def _init_lang() -> None:
-    """Weka lugha ya kuanzia: kutoka kwenye URL (?lang=fr) au Kiswahili."""
+    """Weka lugha ya kuanzia: kutoka kwenye URL (?lang=fr), au ya mgeni, au Kiswahili."""
     if _SAVED not in st.session_state:
         try:
             q = st.query_params.get("lang")
         except Exception:
             q = None
-        st.session_state[_SAVED] = q if q in LANGUAGES else DEFAULT_LANG
+        st.session_state[_SAVED] = q if q in LANGUAGES else _lugha_ya_mgeni()
 
 
 def current_lang() -> str:
