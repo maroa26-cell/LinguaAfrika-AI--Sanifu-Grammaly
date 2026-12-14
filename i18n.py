@@ -735,14 +735,16 @@ _SAA_ZA_AFRIKA_MASHARIKI = {"Africa/Dar_es_Salaam", "Africa/Nairobi", "Africa/Ka
 
 def _lugha_ya_mgeni() -> str:
     """Mgeni asiye na ?lang: Afrika Mashariki anaanza na Kiswahili (simu na kompyuta nyingi huko ziko kwa
-    Kiingereza); kwingine ni lugha ya kivinjari chake kama tunayo."""
+    Kiingereza); kwingine ni lugha ya kivinjari chake kama tunayo, la sivyo Kiingereza."""
     try:
         if st.context.timezone in _SAA_ZA_AFRIKA_MASHARIKI:
             return DEFAULT_LANG
         code = str(st.context.locale or "").split("-")[0].lower()
     except Exception:  # toleo la zamani la Streamlit halina st.context.locale
         return DEFAULT_LANG
-    return code if code in LANGUAGES else DEFAULT_LANG
+    if not code:
+        return DEFAULT_LANG
+    return code if code in LANGUAGES else "en"   # lugha tusiyo nayo: Kiingereza
 
 
 def _init_lang() -> None:
@@ -1058,6 +1060,13 @@ def _apply_direction(lang: str) -> None:
         )
 
 
+def _on_change_juu() -> None:
+    chaguo = st.session_state.get("ui_lang_juu")
+    if chaguo in LANGUAGES:
+        st.session_state["ui_lang"] = chaguo
+        _on_change()
+
+
 def language_selector() -> str:
     """Kitufe cha kuchagua lugha kwenye sidebar. Rudisha code ya lugha (mf. 'sw')."""
     _init_lang()
@@ -1074,5 +1083,10 @@ def language_selector() -> str:
     )
     lang = st.session_state["ui_lang"]
     st.session_state[_SAVED] = lang
+    # Kitufe cha lugha juu ya ukurasa: kwenye simu sidebar mara nyingi imefichwa
+    st.session_state["ui_lang_juu"] = lang
+    with st.popover(f"🌐 {LANGUAGES[lang]}"):
+        st.radio("Language · Lugha · 语言 · لغة", list(LANGUAGES), format_func=LANGUAGES.get,
+                 key="ui_lang_juu", on_change=_on_change_juu)
     _apply_direction(lang)
     return lang
