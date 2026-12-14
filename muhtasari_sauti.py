@@ -1,3 +1,4 @@
+
 """Muhtasari wa matini ndefu (Imla na Nakala, YouTube kuwa Maandishi).
 
 Matumizi (weka CHINI ya sehemu inayoonyesha matini):
@@ -15,7 +16,7 @@ import streamlit as st
 
 from ukaguzi_wa_pili import _na_alama, kitufe_cha_kunakili_na_alama, onyesha_ukaguzi_wa_pili
 
-MANENO_YA_CHINI = 120   # chini ya hapa matini ni fupi; muhtasari hauonyeshwi
+MANENO_YA_CHINI = 25   # chini ya hapa matini ni fupi; muhtasari hauonyeshwi
 
 _CHAGUO = {
     "Ipangwe vizuri kulingana na muktadha": (
@@ -112,11 +113,19 @@ def _toa_lugha(jibu):
 def onyesha_muhtasari(maandishi, piga_ai, ufunguo, piga_ai_kina=None):
     maandishi = str(maandishi or "").strip()
     idadi = len(maandishi.split())
-    if idadi < MANENO_YA_CHINI:
+    if not idadi:
         return
 
     st.markdown("---")
     st.markdown("#### 📝 Muhtasari")
+    with st.popover("❓ Mwongozo"):
+        st.markdown(
+            f"**Matini isiwe pungufu ya maneno {MANENO_YA_CHINI}.**\n\n"
+            "1. Chagua jinsi muhtasari upangwe.\n2. Bonyeza **Fupisha**.\n"
+            "3. Kagua marekebisho ya sarufi, kisha nakili au pakua.\n\nMuhtasari haukati salio la maneno.")
+    if idadi < MANENO_YA_CHINI:
+        st.caption(f"Matini ina maneno {idadi:,}. Muhtasari unahitaji angalau maneno {MANENO_YA_CHINI}.")
+        return
     st.caption(f"Matini ina maneno {idadi:,}. Unaweza kuifupisha.")
 
     chaguo = st.radio("Muhtasari upangweje?", list(_CHAGUO), index=None, key=f"mhts_{ufunguo}_chaguo")
