@@ -2,7 +2,7 @@
 
 Hadi [auth] iwekwe kwenye Secrets, app inaendelea kama zamani (mwanya bado upo).
 """
-import psycopg2
+import psycopg
 import streamlit as st
 
 MANENO_YA_BURE = 600
@@ -20,13 +20,9 @@ def _sql(query, params=()):
     url = st.secrets.get("DATABASE_URL") or st.secrets.get("NEON_DATABASE_URL")
     if not url:
         raise RuntimeError("DATABASE_URL haipo kwenye Secrets")
-    conn = psycopg2.connect(url, connect_timeout=10)
-    try:
-        with conn, conn.cursor() as cur:
-            cur.execute(query, params)
-            return cur.fetchone() if cur.description else None
-    finally:
-        conn.close()
+    with psycopg.connect(url, connect_timeout=10) as conn:  # commit + close
+        cur = conn.execute(query, params)
+        return cur.fetchone() if cur.description else None
 
 
 def _auth_imewekwa():
