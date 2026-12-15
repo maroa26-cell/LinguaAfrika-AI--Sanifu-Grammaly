@@ -34,6 +34,8 @@ import requests
 import streamlit as st
 import streamlit.components.v1 as components
 
+import salio_la_bure
+
 # --- Alama ya chanzo kwa watumiaji wa bure -------------------------------------------------
 # app.py huweka st.session_state["alama_ya_chanzo"] kila ombi: maandishi ya alama kwa mtumiaji wa bure,
 # au None kwa Premium. (session_state ni ya kipindi kimoja, kwa hiyo watumiaji hawachanganyikani.)
@@ -556,7 +558,7 @@ def onyesha_youtube_imla(piga_ai, piga_ai_kina=None, tafsiri_fn=None, ufunguo="y
         st.session_state[k("idadi")] = st.session_state.get(k("idadi"), 0) + 1
 
     st.caption("Weka kiungo cha video ya YouTube. Mfumo utaandika maneno yote ya video, "
-               "utayahariri, kisha utakupa nafasi ya kunakili. Hautozwi salio la maneno.")
+               "utayahariri, kisha utakupa nafasi ya kunakili. Inakata salio la maneno.")
 
     kiungo = st.text_input("\U0001F517 Kiungo cha YouTube:", key=k("kiungo"),
                            placeholder="https://www.youtube.com/watch?v=...")
@@ -581,7 +583,8 @@ def onyesha_youtube_imla(piga_ai, piga_ai_kina=None, tafsiri_fn=None, ufunguo="y
         elif not ni_premium and st.session_state.get(k("idadi"), 0) >= KIKOMO_VIDEO_BURE:
             st.warning(f"Umefikia kikomo cha video {KIKOMO_VIDEO_BURE} za bure kwa kipindi hiki. "
                        "Pata Premium kupitia kitufe cha malipo kwenye sidebar, au ingia kama tayari una Premium.")
-        else:
+        elif salio_la_bure.ruhusu():
+            kikomo_maneno = min(kikomo_maneno, salio_la_bure.baki())
             upau = st.progress(0.0, text="Inavuta maneno ya video...")
             asili, chanzo = None, "manukuu"
             try:
@@ -603,10 +606,11 @@ def onyesha_youtube_imla(piga_ai, piga_ai_kina=None, tafsiri_fn=None, ufunguo="y
                 maneno = len(asili.split())
                 if maneno > kikomo_maneno:
                     asili = kata_kwa_maneno(asili, kikomo_maneno)
-                    ujumbe = f"Video ni ndefu sana; nimeandika maneno {kikomo_maneno:,} ya kwanza."
+                    ujumbe = f"Nimeandika maneno {kikomo_maneno:,} ya kwanza (kikomo cha salio lako)."
                     if not ni_premium:
                         ujumbe += f" Premium inaruhusu hadi maneno {KIKOMO_CHA_MANENO:,}."
                     st.info(ujumbe)
+                salio_la_bure.ongeza(len(asili.split()))
                 vipande = gawa_vipande(asili)
                 matokeo, yaliyohaririwa = [], 0
                 for n, kp in enumerate(vipande, start=1):
@@ -664,9 +668,11 @@ def onyesha_youtube_imla(piga_ai, piga_ai_kina=None, tafsiri_fn=None, ufunguo="y
     if st.button("\u270F\uFE0F Hariri tena kwa AI", key=k("hariri_tena"),
                  help="Inahariri tena maandishi yaliyo kwenye kisanduku hapa chini."):
         _sasa = st.session_state.get(k("eneo"), m["mhariri"])
-        with st.spinner("Inahariri..."):
-            _vp = [hariri_kipande(v, m["lugha"], sanifu, ai_hariri)[0] for v in gawa_vipande(_sasa)]
-        st.session_state[k("eneo")] = "\n\n".join(_vp)
+        if salio_la_bure.ruhusu(len(_sasa.split())):
+            with st.spinner("Inahariri..."):
+                _vp = [hariri_kipande(v, m["lugha"], sanifu, ai_hariri)[0] for v in gawa_vipande(_sasa)]
+            st.session_state[k("eneo")] = "\n\n".join(_vp)
+            salio_la_bure.ongeza(len(_sasa.split()))
 
     toleo = st.text_area("Maandishi (unaweza kuyarekebisha moja kwa moja):",
                          key=k("eneo"), height=380)
