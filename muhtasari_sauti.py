@@ -14,6 +14,7 @@ import re
 import streamlit as st
 
 import i18n
+import salio_la_bure
 from i18n import t as T
 from ukaguzi_wa_pili import _na_alama, kitufe_cha_kunakili_na_alama, onyesha_ukaguzi_wa_pili
 
@@ -151,7 +152,7 @@ def onyesha_muhtasari(maandishi, piga_ai, ufunguo, piga_ai_kina=None):
                           "hata kama matini ni ya lugha nyingine.\n")
     hifadhi = f"mhts_{ufunguo}_matokeo"
 
-    if st.button(T("mst_go"), type="primary", disabled=chaguo is None, key=f"mhts_{ufunguo}_btn"):
+    if st.button(T("mst_go"), type="primary", disabled=chaguo is None, key=f"mhts_{ufunguo}_btn") and salio_la_bure.ruhusu(idadi):
         with st.spinner(T("mst_wait")):
             try:
                 ghafi = piga_ai(_MSINGI + agizo_la_lugha + _CHAGUO[chaguo], f"<matini>\n{maandishi}\n</matini>")
@@ -159,6 +160,7 @@ def onyesha_muhtasari(maandishi, piga_ai, ufunguo, piga_ai_kina=None):
                 if not jibu:
                     raise ValueError("AI imerudisha jibu tupu")
                 st.session_state[hifadhi] = (alama, jibu, _toa_lugha(ghafi) if lugha_teule == "same" else lugha_teule)
+                salio_la_bure.ongeza(idadi)
             except Exception as e:  # noqa: BLE001
                 print(f"[muhtasari] umeshindwa: {type(e).__name__}: {e}")
                 st.warning(T("mst_failed"))
