@@ -19,6 +19,7 @@ except Exception:
     components = None
 from openai import OpenAI
 import database
+import salio_la_bure
 import auth_2fa
 import mhariri
 import mhariri_pro_ui
@@ -448,6 +449,8 @@ def _jibu_la_ai_la_kamusi(neno):
     if hit and time.monotonic() - hit[0] < KAMUSI_AI_TTL_S:
         onyesha_jibu(hit[1], **rangi)
         return
+    if not salio_la_bure.ruhusu():
+        return
     nafasi = str_platform.empty()
     maandishi, kamili = "", False
     mwanzo = time.perf_counter()
@@ -466,6 +469,7 @@ def _jibu_la_ai_la_kamusi(neno):
         onyesha_hitilafu("kutafuta kwenye kamusi", e)
     if kamili and maandishi.strip():
         hifadhi_ya_ai[neno] = (time.monotonic(), maandishi)
+        salio_la_bure.ongeza(len(maandishi.split()))
         while len(hifadhi_ya_ai) > KAMUSI_AI_MAX:
             hifadhi_ya_ai.pop(next(iter(hifadhi_ya_ai)))
     _andika_muda("kamusi: AI hadi mwisho", mwanzo)
@@ -582,8 +586,7 @@ str_platform.markdown(
     unsafe_allow_html=True)
 str_platform.write("---")
 
-if "freemium_words_used" not in str_platform.session_state:
-    str_platform.session_state["freemium_words_used"] = 0
+salio_la_bure.pakia()
 
 maneno_yaliyotumika = str_platform.session_state["freemium_words_used"]
 
@@ -611,6 +614,7 @@ def _premium_hadi():
 
 _premium_mwisho = _premium_hadi()
 ni_premium = _premium_mwisho is not None
+str_platform.session_state["_ni_premium"] = ni_premium
 
 # === ALAMA YA CHANZO (watumiaji wa bure tu) ===
 # Maandishi yanayopakuliwa au kunakiliwa na mtumiaji wa bure yanaishia na jina la app na kiungo chake.
@@ -773,7 +777,7 @@ def _tafsiri_ya_video(maandishi, kutoka, kwenda):
         raise ValueError(tr("video_balance_error", maneno=maneno, baki=baki))
     vipande = muhtasari.gawa_kwa_maneno(maandishi, 400)
     matokeo = [ubongo.chakata_tafsiri_pacha(v, kutoka, kwenda, "Kawaida") for v in vipande]
-    str_platform.session_state["freemium_words_used"] += maneno
+    salio_la_bure.ongeza(maneno)
     onyesha_salio()
     return "\n\n".join(matokeo)
 
@@ -791,7 +795,7 @@ def _fanya_tafsiri(maandishi_t, lugha_chanzo, lugha_lengwa, muktadha_chaguo):
             res = None
             onyesha_hitilafu("kutafsiri", e)
     if res:
-        str_platform.session_state["freemium_words_used"] += maneno
+        salio_la_bure.ongeza(maneno)
         str_platform.session_state["tafsiri_ya_mwisho"] = {
             "chanzo": lugha_chanzo, "lengo": lugha_lengwa,
             "asili": maandishi_t, "tafsiri": res,
@@ -871,7 +875,7 @@ if "mhariri" in chaguo_menyu:
                     and matokeo_pro.get("ai_imetumika")):
                 h = matokeo_pro["text_hash"]
                 if h != str_platform.session_state.get("mhariri_billed_hash"):
-                    str_platform.session_state["freemium_words_used"] += matokeo_pro["maneno"]
+                    salio_la_bure.ongeza(matokeo_pro["maneno"])
                     str_platform.session_state["mhariri_billed_hash"] = h
                     onyesha_salio()
         except Exception as e:
@@ -933,7 +937,7 @@ elif "mtafsiri" in chaguo_menyu:
             sanifisha_imla = str_platform.checkbox(
                 tr("sanifisha_label"), key="imla_sanifisha_v14")
         if sauti_imla is not None and str_platform.button(tr("dictate_btn"),
-                                                         key="imla_btn_v14"):
+                                                         key="imla_btn_v14") and salio_la_bure.ruhusu():
             with str_platform.spinner(tr("listening_spinner")):
                 try:
                     imla_matini = ubongo.chakata_sauti_na_imla(
@@ -944,6 +948,7 @@ elif "mtafsiri" in chaguo_menyu:
                     imla_matini = None
                     onyesha_hitilafu("kuandika imla", e)
             if imla_matini:
+                salio_la_bure.ongeza(hesabu_maneno(imla_matini))
                 str_platform.session_state["trans_v14_clean_box"] = imla_matini[:MAX_CHARS]
                 str_platform.success(tr("dictation_done"))
                 _inj = getattr(ubongo, "injini_ya_imla", None)
@@ -1057,22 +1062,26 @@ elif "mtafsiri" in chaguo_menyu:
         sc1, sc2 = str_platform.columns(2)
         with sc1:
             if str_platform.button(tr("listen_translation", lugha=_t_mwisho["lengo"]),
-                                   key="sikiliza_tafsiri_btn"):
+                                   key="sikiliza_tafsiri_btn") and salio_la_bure.ruhusu(
+                                       hesabu_maneno(_tafsiri_ya_kusema)):
                 with str_platform.spinner(tr("generating_audio")):
                     try:
                         str_platform.session_state["tafsiri_sauti_lengo"] = ubongo.zindua_jifunze_lugha_audio(
                             _tafsiri_ya_kusema, _t_mwisho["lengo"], lahaja=lahaja_lengo,
                             sauti=sauti_chaguo, kasi=kasi_chaguo)
+                        salio_la_bure.ongeza(hesabu_maneno(_tafsiri_ya_kusema))
                     except Exception as e:
                         onyesha_hitilafu("kuzalisha sauti ya tafsiri", e)
         with sc2:
             if str_platform.button(tr("listen_original", lugha=_t_mwisho["chanzo"]),
-                                   key="sikiliza_asili_btn"):
+                                   key="sikiliza_asili_btn") and salio_la_bure.ruhusu(
+                                       hesabu_maneno(_t_mwisho["asili"])):
                 with str_platform.spinner(tr("generating_audio")):
                     try:
                         str_platform.session_state["tafsiri_sauti_asili"] = ubongo.zindua_jifunze_lugha_audio(
                             _t_mwisho["asili"], _t_mwisho["chanzo"], lahaja=lahaja_asili,
                             sauti=sauti_chaguo, kasi=kasi_chaguo)
+                        salio_la_bure.ongeza(hesabu_maneno(_t_mwisho["asili"]))
                     except Exception as e:
                         onyesha_hitilafu("kuzalisha sauti ya maandishi asili", e)
         if str_platform.session_state.get("tafsiri_sauti_lengo"):
@@ -1138,7 +1147,7 @@ elif "sauti" in chaguo_menyu:
         if audio_file is not None:
             aina_sauti = getattr(audio_file, "type", None) or "audio/wav"
             str_platform.audio(audio_file.getvalue(), format=aina_sauti)
-            if str_platform.button(tr("whisper_btn"), key="zindua_whisper_v3_btn"):
+            if str_platform.button(tr("whisper_btn"), key="zindua_whisper_v3_btn") and salio_la_bure.ruhusu():
                 str_platform.session_state.pop("imla_tab_matokeo", None)
                 res_sauti = None
                 injini_za_imla = []
@@ -1179,6 +1188,7 @@ elif "sauti" in chaguo_menyu:
                     res_sauti = None
                     onyesha_hitilafu("kuandika imla", e)
                 if res_sauti:
+                    salio_la_bure.ongeza(hesabu_maneno(res_sauti))
                     # Hifadhi ili matini isipotee app inapo-rerun (mfano mteja akichagua aina ya muhtasari)
                     str_platform.session_state["imla_tab_matokeo"] = {
                         "matini": res_sauti, "injini": injini_za_imla, "makosa": makosa_za_imla}
@@ -1219,7 +1229,7 @@ elif "sauti" in chaguo_menyu:
 
         def _tutor_usage(user_text, jibu):
             if not ni_premium:
-                str_platform.session_state["freemium_words_used"] += hesabu_maneno(f"{user_text} {jibu}")
+                salio_la_bure.ongeza(hesabu_maneno(f"{user_text} {jibu}"))
 
         # Lugha 14 za mwalimu. Majina lazima yalingane hasa na funguo za LANGS ndani ya voice_tutor.py.
         _MSIMBO_WA_MWALIMU = {
