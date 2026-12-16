@@ -33,7 +33,7 @@ _CHAGUO = {
 _JINA_KWA_AI = {
     "sw": "Kiswahili Sanifu", "en": "English", "fr": "French", "ar": "Arabic", "zh": "Simplified Chinese",
     "pt": "Portuguese", "zu": "isiZulu", "tn": "Setswana", "rw": "Kinyarwanda", "lg": "Luganda",
-    "ln": "Lingala", "ny": "Chichewa",
+    "ln": "Lingala", "ny": "Chichewa", "el": "Modern Greek", "la": "Latin", "he": "Modern Hebrew",
 }
 
 _MSINGI = (
