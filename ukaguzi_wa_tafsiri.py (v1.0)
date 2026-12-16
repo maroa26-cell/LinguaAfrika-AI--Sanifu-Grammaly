@@ -1,3 +1,4 @@
+
 """
 ukaguzi_wa_tafsiri.py (v1.0)
 Mfumo wa kukagua tafsiri BAADA ya tafsiri kufanyika: unalinganisha CHANZO na TAFSIRI.
@@ -424,4 +425,4 @@ def kagua_tafsiri(chanzo, tafsiri, ita_ai, lugha_chanzo="en", lugha_lengwa="sw",
         "ai": ai_ok,
         "injini": sorted(injini),
         "ukaguzi_umekatwa": not kamilifu,
-    }
+    }    
