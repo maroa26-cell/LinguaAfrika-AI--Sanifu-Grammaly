@@ -347,6 +347,7 @@ JINA_LA_LUGHA_KWA_MSIMBO = {
     "sw": "Swahili", "en": "English", "fr": "French", "ar": "Arabic", "zh": "Mandarin Chinese",
     "pt": "Portuguese", "zu": "isiZulu", "tn": "Setswana", "rw": "Kinyarwanda",
     "lg": "Luganda", "ln": "Lingala", "ny": "Chichewa",
+    "el": "Greek", "la": "Latin", "he": "Hebrew",
 }
 
 # Istilahi za kusaidia imla kuandika maneno ya muktadha kwa usahihi
