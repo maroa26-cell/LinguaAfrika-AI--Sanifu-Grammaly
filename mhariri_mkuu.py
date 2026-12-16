@@ -1,5 +1,4 @@
-
- """
+"""
 mhariri_mkuu.py - Mlango mmoja wa Mhariri wa AI Lingual Africa Sanifu.
 
 Unaunganisha:
@@ -85,4 +84,4 @@ def onyesha_mhariri_kuu(kamusi=None, piga_ai=None, piga_ai_kina=None,
                 mfumo_afya.onyesha_afya_ya_mfumo()
             except Exception as e:
                 st.error(f"Ukaguzi wa afya umeshindwa: {type(e).__name__}: {str(e)[:200]}")
-    return bill   
+    return bill
