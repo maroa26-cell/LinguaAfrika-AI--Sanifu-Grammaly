@@ -43,9 +43,12 @@ LANGUAGES = {
     "lg": "Luganda",
     "ln": "Lingála",
     "ny": "Chichewa",
+    "el": "Ελληνικά",
+    "la": "Latina",
+    "he": "עברית",
 }
 
-RTL_LANGS = {"ar"}  # lugha zinazoandikwa kulia kwenda kushoto
+RTL_LANGS = {"ar", "he"}  # lugha zinazoandikwa kulia kwenda kushoto
 
 # ---------------------------------------------------------------------------
 # MAANDISHI YA MFUMO. Ongeza ufunguo mpya (key) kwa lugha ZOTE 12.
@@ -701,7 +704,7 @@ _NAMES_EN = {
     "sw": "Swahili", "en": "English", "fr": "French", "ar": "Arabic",
     "zh": "Simplified Chinese", "pt": "Portuguese", "zu": "isiZulu",
     "tn": "Setswana", "rw": "Kinyarwanda", "lg": "Luganda",
-    "ln": "Lingala", "ny": "Chichewa",
+    "ln": "Lingala", "ny": "Chichewa", "el": "Modern Greek", "la": "Latin", "he": "Modern Hebrew",
 }
 
 _SAVED = "ui_lang_saved"  # lugha iliyohifadhiwa (si ufunguo wa widget, kwa hiyo haifutwi ukihama ukurasa)
@@ -871,7 +874,9 @@ tr = t  # jina fupi mbadala: app.py inatumia 'tr' kwa sababu 't' hutumika kama k
 def _kukosekana(lang: str) -> dict:
     """Funguo za ziada ambazo bado hazina tafsiri (si kwenye _STR, lang/<code>.json wala kumbukumbu ya AI)."""
     own, stat, ai = _STR.get(lang, {}), _static(lang), _AI_CACHE.get(lang, {})
-    return {k: v for k, v in _EXTRA_EN.items() if k not in own and k not in stat and k not in ai}
+    # lugha zisizo na maandishi ya msingi kwenye _STR (el, la, he): AI hutafsiri hayo pia
+    chanzo = {**_STR["en"], **_EXTRA_EN}
+    return {k: v for k, v in chanzo.items() if k not in own and k not in stat and k not in ai}
 
 
 def _soma_json(raw):
