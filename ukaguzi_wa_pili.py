@@ -322,7 +322,9 @@ def _hali(ufunguo):
 
 
 def _anza_ukaguzi(ufunguo):
-    _hali(ufunguo)["inahitaji"] = True
+    h = _hali(ufunguo)
+    h["ripoti"] = None          # bila hili "Kagua upya" haikagui tena
+    h["inahitaji"] = True
 
 
 def _tumia_yaliyochaguliwa(ufunguo):
@@ -420,6 +422,8 @@ def onyesha_ukaguzi_wa_pili(chanzo, matokeo, aina="tafsiri", lugha="Kiswahili",
                                              piga_ai, piga_ai_kina, kamusi)
                 h["mzunguko"] += 1
                 h["kosa"] = ""
+                if h["mzunguko"] > 1:
+                    h["ujumbe"] = f"Ukaguzi umekamilika (mara ya {h['mzunguko']})."
             except Exception as e:  # noqa: BLE001
                 print(f"[ukaguzi_wa_pili] ukaguzi umeshindwa: {type(e).__name__}: {e}")
                 h["kosa"] = T("uwp_failed")
@@ -472,8 +476,9 @@ def onyesha_ukaguzi_wa_pili(chanzo, matokeo, aina="tafsiri", lugha="Kiswahili",
             st.success(T("uwp_ok"))
         st.button(T("uwp_again"), key=f"uwp_btn_upya_{ufunguo}", on_click=_anza_ukaguzi, args=(ufunguo,))
 
-    if h["kazi"] != h["asili"]:
+    if aina == "tafsiri" or h["kazi"] != h["asili"]:   # tafsiri: sehemu ya kunakili daima
         _onyesha_maandishi_ya_mwisho(h["kazi"], ufunguo)
+    if h["kazi"] != h["asili"]:
         st.button(T("uwp_restore"), key=f"uwp_btn_asili_{ufunguo}",
                   on_click=_rudi_asili, args=(ufunguo,))
     return h["kazi"]
