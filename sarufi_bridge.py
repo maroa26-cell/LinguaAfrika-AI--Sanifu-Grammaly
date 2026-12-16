@@ -73,7 +73,9 @@ def kagua_pamoja(maandishi: str, piga_ai=None, piga_ai_kina=None,
     na kanuni za BAKITA. Kama mhariri.kagua inashindwa, BAKITA bado inarudi.
     """
     bakita_issues = []
-    if maandishi and maandishi.strip():
+    # Kanuni za BAKITA ni za Kiswahili pekee: usizitumie kwenye Kiingereza au lugha nyingine.
+    ni_sw = (lugha or "").strip().lower().startswith(("kiswahili", "swahili", "sw"))
+    if ni_sw and maandishi and maandishi.strip():
         try:
             makosa = _pata_mkaguzi().kagua(maandishi)
         except Exception as e:
