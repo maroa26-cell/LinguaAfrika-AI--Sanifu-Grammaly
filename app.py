@@ -28,6 +28,7 @@ import muhtasari_sauti
 import sarufi_bridge
 import skin_appearance
 import ukaguzi_wa_pili
+import ukaguzi_wa_tafsiri
 import voice_tutor
 import youtube_imla
 import i18n
@@ -1028,6 +1029,35 @@ elif "mtafsiri" in chaguo_menyu:
             ufunguo="tafsiri",
             auto_awali=True,
         )
+
+        # === UKAGUZI WA UAMINIFU === nambari, majina, viungo, sehemu zisizotafsiriwa
+        _msimbo = {"kiswahili": "sw", "swahili": "sw", "kiingereza": "en", "english": "en"}
+        _uk_alama = hash((_t_mwisho["asili"], _tafsiri_ya_kusema))
+        if str_platform.button("\U0001F50E Kagua nambari, majina na sehemu zilizorukwa",
+                               key="kagua_uaminifu_btn") and salio_la_bure.ruhusu():
+            with str_platform.spinner("Inakagua tafsiri..."):
+                try:
+                    _uk = ukaguzi_wa_tafsiri.kagua_tafsiri(
+                        _t_mwisho["asili"], _tafsiri_ya_kusema,
+                        lambda mfumo, ujumbe: (_piga_ai(mfumo, ujumbe), "ai"),
+                        lugha_chanzo=_msimbo.get(_t_mwisho["chanzo"].split()[0].lower(), _t_mwisho["chanzo"]),
+                        lugha_lengwa=_msimbo.get(_t_mwisho["lengo"].split()[0].lower(), _t_mwisho["lengo"]))
+                    str_platform.session_state["ukaguzi_uaminifu"] = (_uk_alama, _uk)
+                except Exception as e:
+                    onyesha_hitilafu("kukagua tafsiri", e)
+        _uk_zamani = str_platform.session_state.get("ukaguzi_uaminifu")
+        if _uk_zamani and _uk_zamani[0] == _uk_alama:
+            _uk = _uk_zamani[1]
+            str_platform.metric("Alama ya uaminifu", f"{_uk['alama']}/100")
+            str_platform.caption(_uk["hukumu"])
+            if _uk["ai"] is False:
+                str_platform.caption("AI haikupatikana: ukaguzi wa msingi pekee umefanyika.")
+            if _uk["ukaguzi_umekatwa"]:
+                str_platform.caption("Maandishi ni marefu: AI imekagua sehemu ya mwanzo tu.")
+            for _m in _uk["matatizo"]:
+                _nukuu = f" \u00ab{_m['original']}\u00bb" if _m["original"] else ""
+                _pendekezo = f" Pendekezo: {_m['suggestion']}" if _m["suggestion"] else ""
+                str_platform.write(f"- {_m['maelezo']}{_nukuu}{_pendekezo}")
 
         # Muhtasari (hautozwi salio): wa tafsiri ya mwisho au wa maandishi asili
         # Thamani za radio zinabaki "Tafsiri"/"Maandishi asili" (zinatumika kwenye mantiki); lebo ndiyo inatafsiriwa
