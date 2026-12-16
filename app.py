@@ -54,6 +54,7 @@ MISIMBO_YA_IMLA = {
     "Kichina (Mandarin)": "zh", "Kireno (Portugu\u00eas)": "pt", "Kizulu (isiZulu)": "zu",
     "Setswana (Botswana)": "tn", "Kinyarwanda": "rw", "Kiganda (Luganda)": "lg",
     "Lingala": "ln", "Kichewa": "ny",
+    "Kiyunani (Greek)": "el", "Kilatini (Latin)": "la", "Kiebrania (Hebrew)": "he",
 }
 
 
@@ -926,9 +927,11 @@ elif "mtafsiri" in chaguo_menyu:
         "Kiswahili", "Kiingereza (English)", "Kifaransa", "Kiarabu",
         "Kichina (Mandarin)", "Kireno (Portugu\u00eas)", "Kizulu (isiZulu)", "Setswana (Botswana)",
         "Kinyarwanda", "Kiganda (Luganda)", "Lingala", "Kichewa",
+        "Kiyunani (Greek)", "Kilatini (Latin)", "Kiebrania (Hebrew)",
     ]
     lugha_za_majaribio = {"Kizulu (isiZulu)", "Setswana (Botswana)", "Kinyarwanda",
-                          "Kiganda (Luganda)", "Lingala", "Kichewa"}
+                          "Kiganda (Luganda)", "Lingala", "Kichewa",
+                          "Kiyunani (Greek)", "Kilatini (Latin)", "Kiebrania (Hebrew)"}
 
     col1, col2 = str_platform.columns(2)
     with col1:
