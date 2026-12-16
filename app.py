@@ -783,20 +783,22 @@ def _tafsiri_ya_video(maandishi, kutoka, kwenda):
     return "\n\n".join(matokeo)
 
 
-def _gawa_kwa_tafsiri(maandishi, kikomo=150):
-    """Gawa matini ndefu kwa aya (na kwa sentensi kama aya ni ndefu) ili AI isikate tafsiri."""
-    vipande = []
-    for aya in re.split(r"\n\s*\n|\n", maandishi.strip()):
-        kipande, n = [], 0
-        for sentensi in re.split(r"(?<=[.!?\u061f\u3002])\s+", aya.strip()):
-            m = len(sentensi.split())
-            if kipande and n + m > kikomo:
-                vipande.append((" ".join(kipande), False))
-                kipande, n = [], 0
-            kipande.append(sentensi)
+def _gawa_kwa_tafsiri(maandishi, kikomo=250):
+    """Unganisha aya hadi maneno ~250 kwa kipande (maandishi mafupi = ombi moja la AI)."""
+    vipande, sasa, n = [], [], 0
+    for aya in re.split(r"\n\s*\n", maandishi.strip()):
+        sehemu = [aya]
+        if len(aya.split()) > kikomo:   # aya ndefu sana: gawa kwa sentensi
+            sehemu = re.split(r"(?<=[.!?\u061f\u3002])\s+", aya)
+        for x in sehemu:
+            m = len(x.split())
+            if sasa and n + m > kikomo:
+                vipande.append("\n\n".join(sasa))
+                sasa, n = [], 0
+            sasa.append(x.strip())
             n += m
-        if aya.strip():
-            vipande.append((" ".join(kipande), True))   # True: mwisho wa aya
+    if sasa:
+        vipande.append("\n\n".join(sasa))
     return vipande
 
 
@@ -808,13 +810,13 @@ def _fanya_tafsiri(maandishi_t, lugha_chanzo, lugha_lengwa, muktadha_chaguo):
         return
     with str_platform.spinner(tr("processing")):
         try:
-            res = ""
-            for kipande, mwisho_wa_aya in _gawa_kwa_tafsiri(maandishi_t):
-                jibu = ubongo.chakata_tafsiri_pacha(kipande, lugha_chanzo, lugha_lengwa, muktadha_chaguo)
-                if not (jibu or "").strip():
-                    raise RuntimeError("Sehemu moja haikutafsiriwa; jaribu tena.")
-                res += jibu.strip() + ("\n\n" if mwisho_wa_aya else " ")
-            res = res.strip()
+            # vipande vinatafsiriwa kwa wakati mmoja ili kuokoa muda
+            majibu = muhtasari._endesha_sambamba(
+                lambda v: ubongo.chakata_tafsiri_pacha(v, lugha_chanzo, lugha_lengwa, muktadha_chaguo),
+                _gawa_kwa_tafsiri(maandishi_t))
+            if not all((x or "").strip() for x in majibu):
+                raise RuntimeError("Sehemu moja haikutafsiriwa; jaribu tena.")
+            res = "\n\n".join(x.strip() for x in majibu)
         except Exception as e:
             res = None
             onyesha_hitilafu("kutafsiri", e)
