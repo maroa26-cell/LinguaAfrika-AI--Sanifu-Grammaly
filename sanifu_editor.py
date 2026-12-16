@@ -110,7 +110,15 @@ NGELI_YENYE = {
     "mtu": "mwenye", "mwalimu": "mwenye",
 }
 
-MARUDIO_HALALI = {"polepole", "kidogo", "sana", "mbali", "pole", "haraka", "mara"}
+MARUDIO_HALALI = {"polepole", "kidogo", "sana", "mbali", "pole", "haraka", "mara", "sawa"}
+_DOGO_RE = re.compile(r"(?:wa|vi|mi|ma|n)dogo", re.IGNORECASE)
+
+
+def _ni_marudio_halali(neno):
+    """Marudio halali: orodha ya MARUDIO_HALALI, na 'ndogo ndogo', 'vidogo vidogo' n.k. (kanuni ya sarufi
+    huyaunganisha kuwa 'ndogondogo'/'vidogovidogo'; usiyaondoe)."""
+    n = neno.lower()
+    return n in MARUDIO_HALALI or bool(_DOGO_RE.fullmatch(n))
 
 NOMINO_ZENYE_NI_ZA_KAWAIDA = {
     "kampuni", "leseni", "televisheni", "nini", "ini", "jini", "kuni", "benki",
@@ -192,7 +200,7 @@ def tumia_marekebisho_ya_ngeli(maandishi):
 def ondoa_marudio(maandishi):
     def badilisha(m):
         neno = m.group(1)
-        return m.group(0) if neno.lower() in MARUDIO_HALALI else neno
+        return m.group(0) if _ni_marudio_halali(neno) else neno
 
     return re.sub(r"\b(\w+)(?:\s+\1\b)+", badilisha, maandishi, flags=re.IGNORECASE)
 
@@ -200,7 +208,7 @@ def ondoa_marudio(maandishi):
 def kagua_marudio(maandishi):
     makosa = []
     for m in re.finditer(r"\b(\w+)(?:\s+\1\b)+", maandishi, re.IGNORECASE):
-        if m.group(1).lower() not in MARUDIO_HALALI:
+        if not _ni_marudio_halali(m.group(1)):
             makosa.append({
                 "kabla": m.group(0), "baada": m.group(1),
                 "aina": "Urudiaji wa neno",
@@ -584,9 +592,14 @@ def _jibu_linakubalika(asili, jibu, lugha_chanzo=KISWAHILI, lugha_lengwa=KISWAHI
     if ni_kiswahili(lugha_lengwa):
         if kagua_ngeli_mahali(sahihi):
             return False
-        makubwa = [k for k in kagua_kwa_kanuni_za_bakita(sahihi) if k["aina"] in ("MOFOLOJIA", "KIROBOTI")]
+        aina_kubwa = ("MOFOLOJIA", "KIROBOTI")
+        makubwa = [k for k in kagua_kwa_kanuni_za_bakita(sahihi) if k["aina"] in aina_kubwa]
         if makubwa:
-            return False
+            # Makosa yaliyokuwepo tayari kwenye chanzo (au chanya za uongo za kanuni) si kosa la AI:
+            # kataa jibu tu kama lina makosa MAPYA kuliko chanzo.
+            yaliyokuwepo = [k for k in kagua_kwa_kanuni_za_bakita(asili) if k["aina"] in aina_kubwa]
+            if len(makubwa) > len(yaliyokuwepo):
+                return False
     return True
 
 
