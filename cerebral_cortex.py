@@ -60,6 +60,7 @@ Toleo 2.1 (marekebisho ya ukaguzi):
 """
 
 import io
+from concurrent.futures import ThreadPoolExecutor
 import os
 import time
 import contextlib
@@ -626,6 +627,27 @@ def _mime_ya_gemini(jina, aina):
         return _MIME_ZA_GEMINI[ext]
     kipande = str(aina or "").lower().split("/")[-1].replace("x-", "")
     return _MIME_ZA_GEMINI.get(kipande, aina)
+
+
+def _gawa_kwa_sauti(maandishi: str, kikomo: int = 400) -> list:
+    """Gawa matini kwa sentensi katika vipande vya herufi ~400 (lafudhi huteleza kwenye matini ndefu)."""
+    vipande, sasa = [], ""
+    for x in re.split(r"(?<=[.!?;:\u061f\u3002])\s+|\n+", maandishi.strip()):
+        while len(x) > kikomo:   # sentensi ndefu mno: kata kwenye nafasi
+            n = x.rfind(" ", 0, kikomo)
+            n = n if n > 0 else kikomo
+            if sasa:
+                vipande.append(sasa)
+                sasa = ""
+            vipande.append(x[:n])
+            x = x[n:].strip()
+        if sasa and len(sasa) + len(x) + 1 > kikomo:
+            vipande.append(sasa)
+            sasa = ""
+        sasa = f"{sasa} {x}".strip()
+    if sasa:
+        vipande.append(sasa)
+    return vipande
 
 
 class CerebralCortex:
@@ -1310,39 +1332,55 @@ class CerebralCortex:
         # Hatua ya 1: Gemini TTS (maelekezo kamili, kisha ya akiba yenye lafudhi pia)
         if self.gemini_client and time.time() >= CerebralCortex._gemini_tts_pumziko_hadi:
             persona = PERSONA_YA_LAHAJA.get((msingi, lj)) or f"a native {lugha} speaker" + (f" ({lahaja})" if lahaja else "")
-            kamili = (
-                "# AUDIO PROFILE\n"
-                f"You are {persona}. {lugha} is your first language and you speak it with fully native phonology.\n\n"
-                "# DIRECTOR'S NOTES\n"
-                f"Language: {lugha}{lahaja_txt}\n"
-                f"Accent: {maelekezo_ya_matamshi(lugha, lahaja)}\n"
-                f"CRITICAL: Do NOT use an English, American or British accent on {lugha} words: no English vowel "
-                "diphthongs, no English 'r', no English stress or intonation patterns. Use only the native sound system.\n"
-                f"Pace: speak {kasi_maelezo}.\n"
-                + (f"Style: {mtindo}.\n" if mtindo else "")
-                + "Never read these notes aloud; speak only the transcript.\n\n"
-                "### TRANSCRIPT\n"
-                f"{maandishi}"
-            )
-            fupi = (f"Say {kasi_maelezo}{', ' + mtindo if mtindo else ''}, as a native {lugha} speaker{lahaja_txt}, "
-                    f"with no English accent: {maandishi}")
-            muda_wa_juu = len(maandishi) / 5 + 8  # sekunde; zaidi ya hapo ni dalili AI imesoma maelekezo kwa sauti
-            for rasimu in (kamili, fupi):
-                try:
-                    pcm = self._gemini_tts(rasimu, sauti)
-                    if pcm and (len(pcm) / (24000 * 2)) <= muda_wa_juu:
-                        self.injini_ya_sauti = "Gemini (lafudhi huongozwa na maelekezo)"
-                        return self._pcm_kuwa_wav(pcm)
-                except Exception as e:
-                    # v2.9: ujumbe mrefu zaidi ili sababu kamili ionekane kwenye logi
-                    logger.warning("_gemini_tts imeshindwa (modeli %s): %s: %s",
-                                   self.gemini_tts_modeli, type(e).__name__, str(e)[:400])
-                    if _ni_kosa_la_ombi(e):
-                        # Ombi lenyewe limekataliwa: rasimu fupi itakataliwa vilevile. Pumzisha na nenda akiba.
-                        CerebralCortex._gemini_tts_pumziko_hadi = time.time() + CerebralCortex.GEMINI_TTS_PUMZIKO_S
-                        logger.warning("_gemini_tts imepumzishwa kwa sekunde %s", CerebralCortex.GEMINI_TTS_PUMZIKO_S)
+            def rasimu_za(kipande):
+                kamili = (
+                    "# AUDIO PROFILE\n"
+                    f"You are {persona}. {lugha} is your first language and you speak it with fully native phonology.\n\n"
+                    "# DIRECTOR'S NOTES\n"
+                    f"Language: {lugha}{lahaja_txt}\n"
+                    f"Accent: {maelekezo_ya_matamshi(lugha, lahaja)}\n"
+                    f"CRITICAL: Do NOT use an English, American or British accent on {lugha} words: no English vowel "
+                    "diphthongs, no English 'r', no English stress or intonation patterns. Use only the native sound system.\n"
+                    "Keep exactly the same accent from the first word to the last.\n"
+                    f"Pace: speak {kasi_maelezo}.\n"
+                    + (f"Style: {mtindo}.\n" if mtindo else "")
+                    + "Never read these notes aloud; speak only the transcript.\n\n"
+                    "### TRANSCRIPT\n"
+                    f"{kipande}"
+                )
+                fupi = (f"Say {kasi_maelezo}{', ' + mtindo if mtindo else ''}, as a native {lugha} speaker{lahaja_txt}, "
+                        f"with no English accent: {kipande}")
+                return kamili, fupi
+
+            def soma_kipande(kipande):
+                muda_wa_juu = len(kipande) / 5 + 8  # zaidi ya hapo ni dalili AI imesoma maelekezo kwa sauti
+                for rasimu in rasimu_za(kipande):
+                    if time.time() < CerebralCortex._gemini_tts_pumziko_hadi:
                         break
-                    continue  # jaribu rasimu fupi, kisha OpenAI
+                    try:
+                        pcm = self._gemini_tts(rasimu, sauti)
+                        if pcm and (len(pcm) / (24000 * 2)) <= muda_wa_juu:
+                            return pcm
+                    except Exception as e:
+                        # v2.9: ujumbe mrefu zaidi ili sababu kamili ionekane kwenye logi
+                        logger.warning("_gemini_tts imeshindwa (modeli %s): %s: %s",
+                                       self.gemini_tts_modeli, type(e).__name__, str(e)[:400])
+                        if _ni_kosa_la_ombi(e):
+                            # Ombi lenyewe limekataliwa: pumzisha na nenda akiba.
+                            CerebralCortex._gemini_tts_pumziko_hadi = time.time() + CerebralCortex.GEMINI_TTS_PUMZIKO_S
+                            logger.warning("_gemini_tts imepumzishwa kwa sekunde %s",
+                                           CerebralCortex.GEMINI_TTS_PUMZIKO_S)
+                            break
+                return None
+
+            # Matini ndefu husomwa kwa vipande vifupi, kila kimoja kikiwa na maelekezo ya lafudhi upya
+            vipande = _gawa_kwa_sauti(maandishi)
+            with ThreadPoolExecutor(max_workers=3) as kundi:
+                kazi = [kundi.submit(contextvars.copy_context().run, soma_kipande, v) for v in vipande]
+                sehemu = [k.result() for k in kazi]
+            if all(sehemu):
+                self.injini_ya_sauti = "Gemini (lafudhi huongozwa na maelekezo)"
+                return self._pcm_kuwa_wav((b"\x00" * 12000).join(sehemu))   # pumziko la robo sekunde
 
         # Hatua ya 2: OpenAI TTS kama akiba ya mwisho (sauti zake hazijazoea lugha za Afrika)
         if not self.openai_client:
