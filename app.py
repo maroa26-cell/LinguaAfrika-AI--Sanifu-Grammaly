@@ -766,12 +766,15 @@ else:
                 str_platform.rerun()
 
 
-# --- Kushiriki app: Facebook, Instagram, TikTok ---
+# --- Kushiriki app: WhatsApp, Facebook, Instagram, TikTok ---
 with str_platform.sidebar.expander("\U0001F4E3 Mshirikishe rafiki"):
     _kiungo = "https://linguaafrika-ai--sanifu-grammaly-m5xtj9pydnpe2qibp2jezc.streamlit.app"
-    str_platform.caption("Nakili ujumbe huu, kisha ubandike Facebook, Instagram au TikTok.")
+    str_platform.caption("Nakili ujumbe huu, kisha ubandike Facebook, Instagram au TikTok. WhatsApp inaujaza wenyewe.")
     str_platform.code("Ninatumia Lingual Africa Sanifu kuhariri na kutafsiri Kiswahili. "
                       f"Jaribu hapa: {_kiungo}", language=None, wrap_lines=True)
+    _ujumbe_wa = requests.utils.quote(f"Ninatumia Lingual Africa Sanifu kuhariri na kutafsiri Kiswahili. Jaribu hapa: {_kiungo}", safe="")
+    str_platform.link_button("WhatsApp", f"https://wa.me/?text={_ujumbe_wa}",
+                             use_container_width=True)
     str_platform.link_button("Facebook", f"https://www.facebook.com/sharer/sharer.php?u={_kiungo}",
                              use_container_width=True)
     str_platform.link_button("Instagram", "https://www.instagram.com/", use_container_width=True)
