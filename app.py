@@ -27,6 +27,7 @@ import muhtasari
 import muhtasari_sauti
 import sarufi_bridge
 import skin_appearance
+import tafsiri_hati
 import ukaguzi_wa_pili
 import ukaguzi_wa_tafsiri
 import voice_tutor
@@ -1001,6 +1002,14 @@ elif "mtafsiri" in chaguo_menyu:
                 _mk = getattr(ubongo, "makosa_ya_imla", None)
                 if _mk:
                     str_platform.caption("\u26A0\uFE0F " + " | ".join(_mk))
+
+    # === TAFSIRI YA HATI NZIMA (Word/PDF) ===
+    tafsiri_hati.onyesha(
+        tafsiri=lambda v, c, l, m: ubongo.chakata_tafsiri_pacha(v, c, l, m),
+        hesabu_maneno=hesabu_maneno,
+        salio_baki=_salio_la_maneno(),
+        kata_maneno=lambda n: (salio_la_bure.ongeza(n), onyesha_salio()),
+        chanzo=lugha_chanzo, lengo=lugha_lengwa, muktadha=muktadha_chaguo)
 
     maandishi_t = str_platform.text_area(
         tr("translate_input"), key="trans_v14_clean_box",
