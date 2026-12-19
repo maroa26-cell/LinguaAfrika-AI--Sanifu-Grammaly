@@ -1,6 +1,18 @@
+
 """
 kanuni_ya_sarufi.py — Injini Kuu ya Sheria na Kanuni za Sarufi ya Kiswahili Sanifu (BAKITA).
 Inatumiwa na cerebral_cortex.py, mhariri_pro.py na app.py kwa tafsiri za AI Lingual na uhakiki wa maandishi.
+
+Toleo 2.11 (kutoka lingual_africa_sanifu_postprocessor-v2, Jaribio la 1 na la 2):
+- Msamiati (unahitaji chanzo cha Kiingereza, kwa hiyo hauharibu maandishi ya kawaida): 'digital tools', 'tone',
+        'sound cold', 'feels written by', 'preparing notes', 'warm speech', 'smooth prose', 'crucial unit',
+        'plural agreements', 'passive clauses', 'nested conditions', 'wet ramp', 'cutting corners'.
+- Mtindo: 'kumwalika majirani' -> 'kuwaalika majirani' (nomino za wingi za watu); 'kunihifadhi kiti' -> 'kunihifadhia kiti'.
+- Mtindo: vipimo na miezi ya Kiingereza vilivyobaki ('24 hours' -> 'saa 24', '19 December 2026' -> '19 Desemba 2026').
+- Maelekezo ya AI (Kiingereza -> Kiswahili): kanuni 7-11 zimeongezwa kwenye MAELEKEZO_YA_JOZI.
+- K4: 'Serikali alisema' -> 'ilisema', 'Kampuni walitaka' -> 'zilitaka', 'Biashara ndogondogo inachangia' -> 'zinachangia' (kiima lazima kiwe mwanzo wa kishazi).
+- Imeachwa kwa makusudi: kubadilisha 'kupunguza gharama' na 'unapokuwa baridi' bila chanzo cha Kiingereza
+  (ni Kiswahili sahihi, ingeharibu 'kupunguza gharama za maisha').
 
 Toleo 2.10:
 - Mpya: 'tabia nchi' -> 'tabianchi'; 'mwenye kiti wa' -> 'mwenyekiti wa' (si 'mwenye kiti cha enzi'); 'ovyo' -> 'hovyo';
@@ -128,7 +140,19 @@ MAELEKEZO_YA_JOZI = {
         "6) PRECISE EQUIVALENTS: 'local languages' -> 'lugha za wenyeji' or 'lugha za asili' (NEVER 'lugha za kienyeji'); "
         "'fraudsters' -> 'walaghai' (NOT 'wadanganyifu'); 'affordable' -> 'yenye gharama nafuu' (NEVER 'inayoweza kumudu'); "
         "'treating farming as a business' -> 'kukichukulia kilimo kama biashara' (NEVER 'kutibu kilimo'); "
-        "'thrift' -> 'ubana matumizi'; 'not only... but also' -> 'si tu... bali pia'."
+        "'thrift' -> 'ubana matumizi'; 'not only... but also' -> 'si tu... bali pia'. "
+        "7) NUMBERS, UNITS AND DATES: keep digits unchanged but translate the units and month names that go with them "
+        "('24 hours' -> 'saa 24', '15 kilometers' -> 'kilomita 15', '19 December 2026' -> '19 Desemba 2026'). "
+        "8) PLURAL HUMAN OBJECTS AND BENEFICIARIES: use the plural object infix with plural people "
+        "('kuwaalika majirani', NEVER 'kumwalika majirani'); use the applicative '-ia' when a beneficiary is named "
+        "('kunihifadhia kiti', NEVER 'kunihifadhi kiti'). "
+        "9) IDIOMS AND COLLOCATIONS (never word-for-word): 'tone' -> 'toni'; 'warm, natural speech' -> 'lugha changamfu na ya asili'; "
+        "'sound cold' -> 'kusikika mkavu'; 'smooth prose' -> 'maandishi fasaha'; 'cutting corners' -> 'kufanya kazi kwa mkato'; "
+        "'preparing notes' -> 'kuandaa maelezo'; 'feels written by' -> 'yanayosikika kama yameandikwa na'. "
+        "10) LINGUISTIC TERMS: 'plural agreements' -> 'upatanisho wa ngeli ya wingi'; 'passive clauses' -> 'vishazi vya kauli ya kutendwa'; "
+        "'nested conditions' -> 'masharti yaliyopachikwa'; 'wet ramp' -> 'ngazi iliyolowa'; 'crucial unit' -> 'kipimo muhimu'. "
+        "11) FIDELITY: add nothing that is absent from the source ('digital tools' -> 'zana za kidijitali'; only "
+        "'digital learning tools' takes the longer form in rule 16 of the language rules)."
     ),
 }
 
@@ -519,7 +543,68 @@ MSAMIATI_WA_KIINGEREZA = [
     {"jina": "treating farming as a business", "chanzo": r"\btreat(?:ing|s|ed)?\s+farming\s+as\s+a\s+business\b",
      "makosa": [(r"\bkutibu\s+kilimo\b", "kukichukulia kilimo")],
      "ujumbe": "'Treating farming as a business' ni 'kukichukulia kilimo kama biashara', si 'kutibu kilimo'."},
+    # --- v2.11 (kutoka postprocessor-v2): kila kanuni inahitaji kishazi cha Kiingereza kwenye chanzo ---
+    {"jina": "digital tools -> zana za kidijitali", "chanzo": r"\bdigital\s+tools?\b(?![^.!?]{0,20}\blearn)",
+     "makosa": [(r"\bzana\s+za\s+kujifunza\s+kupitia\s+njia\s+za\s+kidijitali\b", "zana za kidijitali")],
+     "ujumbe": "'Digital tools' ni 'zana za kidijitali'; usiongeze 'kujifunza' kisipokuwepo kwenye chanzo."},
+    {"jina": "tone -> toni", "chanzo": r"\btone\b",
+     "makosa": [(r"\blafudhi\s+ya\s+sentensi\b", "toni ya sentensi")],
+     "ujumbe": "'Tone' ni 'toni' (mtindo wa sauti), si 'lafudhi' (accent)."},
+    {"jina": "sound cold -> kusikika mkavu", "chanzo": r"\bsound(?:s|ed|ing)?\s+cold\b",
+     "makosa": [(r"\bunapokuwa\s+baridi\b", "unaposikika mkavu")],
+     "ujumbe": "'Sound cold' (sauti isiyo na hisia) ni 'kusikika mkavu', si 'kuwa baridi'."},
+    {"jina": "feels written by", "chanzo": r"\bfeels?\b[^.!?]{0,20}\bwritten\b",
+     "makosa": [(r"\byanayohisi\s+kuandikwa\s+na\b", "yanayosikika kama yameandikwa na")],
+     "ujumbe": "'Feels written by' ni 'yanayosikika kama yameandikwa na'."},
+    {"jina": "preparing notes -> kuandaa maelezo", "chanzo": r"\bprepar(?:e|es|ed|ing)\b[^.!?]{0,25}\bnotes?\b",
+     "makosa": [(r"\banayejitayarisha\s+kwa\s+madokezo\b", "anayeandaa maelezo"),
+                (r"\bwanaojitayarisha\s+kwa\s+madokezo\b", "wanaoandaa maelezo"),
+                (r"\bkujitayarisha\s+kwa\s+madokezo\b", "kuandaa maelezo")],
+     "ujumbe": "'Preparing notes' ni 'kuandaa maelezo', si 'kujitayarisha kwa madokezo'."},
+    {"jina": "warm speech -> lugha changamfu", "chanzo": r"\bwarm\b[^.!?]{0,20}\bspeech\b",
+     "makosa": [(r"\bhotuba\s+ya\s+joto\s+na\s+asili\b", "lugha changamfu na ya asili")],
+     "ujumbe": "'Warm, natural speech' ni 'lugha changamfu na ya asili'."},
+    {"jina": "smooth prose -> maandishi fasaha", "chanzo": r"\bsmooth\b[^.!?]{0,20}\b(?:prose|writing|text)\b",
+     "makosa": [(r"\bmaandishi\s+laini\s+na\s+ya\s+asili\b", "maandishi fasaha na ya asili")],
+     "ujumbe": "'Smooth, natural prose' ni 'maandishi fasaha na ya asili'."},
+    {"jina": "crucial unit -> kipimo muhimu", "chanzo": r"\b(?:crucial|key|critical|essential)\s+units?\b",
+     "makosa": [(r"\bkipengele\s+muhimu\b", "kipimo muhimu"), (r"\bvipengele\s+muhimu\b", "vipimo muhimu")],
+     "ujumbe": "'Crucial unit' (kipimo) ni 'kipimo muhimu', si 'kipengele muhimu'."},
+    {"jina": "plural agreements -> upatanisho wa ngeli", "chanzo": r"\bplural\s+agreements?\b",
+     "makosa": [(r"\bmakubaliano\s+ya\s+wingi\b", "upatanisho wa ngeli ya wingi")],
+     "ujumbe": "Istilahi ya sarufi: 'plural agreement' ni 'upatanisho wa ngeli ya wingi'."},
+    {"jina": "passive clauses -> vishazi vya kauli ya kutendwa", "chanzo": r"\bpassive\s+(?:clauses?|constructions?)\b",
+     "makosa": [(r"\bvifungu\s+vya\s+pasivu\b", "vishazi vya kauli ya kutendwa")],
+     "ujumbe": "Istilahi ya isimu: 'passive clauses' ni 'vishazi vya kauli ya kutendwa'."},
+    {"jina": "nested conditions -> masharti yaliyopachikwa", "chanzo": r"\bnested\s+(?:conditions?|conditionals?)\b",
+     "makosa": [(r"\bmasharti\s+yaliyopandikizwa\b", "masharti yaliyopachikwa")],
+     "ujumbe": "'Nested conditions' ni 'masharti yaliyopachikwa'."},
+    {"jina": "ramp -> ngazi", "chanzo": r"\bramps?\b",
+     "makosa": [(r"\brampe\b", "ngazi")],
+     "ujumbe": "Epuka neno lililoazimwa 'rampe'; tumia Kiswahili sanifu ('ngazi')."},
+    {"jina": "cutting corners -> kufanya kazi kwa mkato", "chanzo": r"\bcut(?:s|ting)?\s+(?:the\s+)?corners\b",
+     "makosa": [(r"\bkupunguza\s+gharama\b(?!\s+(?:za|ya|kwa|katika|kuliko)\b)", "kufanya kazi kwa mkato")],
+     "ujumbe": "Nahau 'cutting corners' (kuruka hatua muhimu) ni 'kufanya kazi kwa mkato', si 'kupunguza gharama'."},
 ]
+
+# v2.11: vipimo na miezi ya Kiingereza vilivyobaki ndani ya maandishi ya Kiswahili
+VIPIMO_VYA_KIINGEREZA = {
+    "second": "sekunde", "seconds": "sekunde", "minute": "dakika", "minutes": "dakika",
+    "hour": "saa", "hours": "saa", "day": "siku", "days": "siku", "week": "wiki", "weeks": "wiki",
+    "month": "mwezi", "months": "miezi", "year": "mwaka", "years": "miaka",
+    "kilometer": "kilomita", "kilometers": "kilomita", "kilometre": "kilomita", "kilometres": "kilomita",
+    "meter": "mita", "meters": "mita", "metre": "mita", "metres": "mita",
+}
+MIEZI_YA_KIINGEREZA = {
+    "january": "Januari", "february": "Februari", "march": "Machi", "april": "Aprili", "may": "Mei",
+    "june": "Juni", "july": "Julai", "august": "Agosti", "september": "Septemba", "october": "Oktoba",
+    "november": "Novemba", "december": "Desemba",
+}
+WINGI_WA_WATU = (r"majirani|marafiki|ndugu|watu|wageni|wazazi|wanafunzi|wateja|wakulima|wananchi|wagonjwa|walimu|"
+                 r"watoto|wafanyakazi|wadau|wauguzi|madaktari")
+
+# v2.11 (K4): taasisi ni nomino za I-ZI; hazichukui kiambishi cha watu (a-/wa-) kwenye kitenzi.
+TAASISI_ZA_I_ZI = ("serikali", "kampuni", "taasisi", "benki", "mamlaka")
 
 UMOJA_WA_NOMINO_ZA_WINGI = {
     "watoto": "mtoto", "watu": "mtu", "wanafunzi": "mwanafunzi", "walimu": "mwalimu", "wagonjwa": "mgonjwa",
@@ -1201,6 +1286,68 @@ class MkaguziSarufi:
             re.compile(r"\b([A-Za-z]*shirikiana)\s+kwa\s+pamoja\b", re.IGNORECASE),
             "Kanuni 18: 'kushirikiana' tayari lina maana ya 'kwa pamoja'; ondoa 'kwa pamoja'.",
             "kanuni_pamoja", lambda m: m.group(1)))
+        # --- v2.11 (kutoka postprocessor-v2) ---
+        def _waalika(m):
+            return f"{m.group(1)}waalika {m.group(2)}"
+
+        def _hifadhia(m):
+            return f"{m.group(1)}{m.group(2)}hifadhia {m.group(3)}"
+
+        def _kipimo(m):
+            return f"{VIPIMO_VYA_KIINGEREZA[m.group(2).lower()]} {m.group(1)}"
+
+        def _tarehe(m):
+            mwezi = MIEZI_YA_KIINGEREZA[m.group(2).lower()]
+            return f"{m.group(1)} {mwezi} {m.group(3)}" if m.group(3) else f"{m.group(1)} {mwezi}"
+
+        kanuni.append((
+            re.compile(rf"\b([A-Za-z]*?)mwalika\s+({WINGI_WA_WATU})\b", re.IGNORECASE),
+            "Kanuni 3: nomino ya wingi ya watu hutumia kiambishi cha wingi ('kuwaalika majirani', si 'kumwalika majirani').",
+            "kanuni_kauli", _waalika))
+        kanuni.append((
+            re.compile(r"\b([A-Za-z]*?)(ni|ku|tu|mw|wa)hifadhi\s+(kiti|nafasi|mahali|kitanda)\b", re.IGNORECASE),
+            "Kanuni 6: mtendewa wa ziada hutaka kauli ya kutendea ('kunihifadhia kiti', si 'kunihifadhi kiti').",
+            "kanuni_kauli", _hifadhia))
+        kanuni.append((
+            re.compile(r"\b(\d+(?:[.,]\d+)?)\s+(" + "|".join(sorted(VIPIMO_VYA_KIINGEREZA, key=len, reverse=True))
+                       + r")\b(?!\s+(?:later|ago|earlier|before|after)\b)", re.IGNORECASE),
+            "Kanuni 19: kipimo cha Kiingereza kilichobaki kiandikwe kwa Kiswahili ('saa 24', 'kilomita 15').",
+            "kanuni_vipimo", _kipimo))
+        kanuni.append((
+            re.compile(r"\b(\d{1,2})\s+(" + "|".join(m for m in MIEZI_YA_KIINGEREZA if m != "may")
+                       + r")(?:\s+(\d{4}))?\b", re.IGNORECASE),
+            "Kanuni 19: jina la mwezi la Kiingereza kwenye tarehe liandikwe kwa Kiswahili ('19 Desemba 2026').",
+            "kanuni_vipimo", _tarehe))
+        kanuni.append((
+            re.compile(r"\b(\d{1,2})\s+(may)\s+(\d{4})\b", re.IGNORECASE),
+            "Kanuni 19: jina la mwezi la Kiingereza kwenye tarehe liandikwe kwa Kiswahili ('5 Mei 2026').",
+            "kanuni_vipimo", _tarehe))
+        # --- v2.11 (K4): taasisi na nomino za I-ZI hazichukui kiambishi cha watu (a-/wa-) ---
+        taasisi = "(?:" + "|".join(TAASISI_ZA_I_ZI) + ")"
+        mwanzo_wa_kiima = re.compile(
+            r'(?:^|[.!?;:,"\u201c(\n]\s*|\b(?:na|pia|hata|lakini|ila|kwamba)\s+)$', re.IGNORECASE)
+
+        def _taasisi_kitenzi(m):
+            # Kiima lazima kiwe mwanzo wa kishazi ('wafanyakazi wa kampuni walitaka' haiguswi).
+            if not mwanzo_wa_kiima.search(m.string[:m.start()]):
+                return m.group(0)
+            kiambishi = "i" if m.group(2).lower() == "a" else "zi"
+            return f"{m.group(1)} {kiambishi}{m.group(3)}"
+
+        kanuni.append((
+            re.compile(rf"\b({taasisi})\s+(a|wa)((?:na|li|me|ta|ki|ka)[a-z]{{2,}})\b", re.IGNORECASE),
+            "Kanuni 15 (K4): taasisi ni nomino ya I-ZI; kitenzi huanza na 'i-' (umoja) au 'zi-' (wingi), si 'a-/wa-'.",
+            "kanuni_taasisi", _taasisi_kitenzi))
+
+        def _izi_wingi(m):
+            return f"{m.group(1)} {m.group(2)} zi{m.group(3)}"
+
+        kanuni.append((
+            re.compile(r"\b(biashara|taasisi|kampuni|shule|nyumba|barabara|benki|huduma|sera|kanuni)\s+"
+                       r"(ndogondogo|nyingi|nyingine|zote|mbalimbali|hizi|zile|kadhaa)\s+"
+                       r"i((?:na|li|me|ta|ki|ka)[a-z]{2,})\b", re.IGNORECASE),
+            "Kanuni 15 (K4): nomino ya I-ZI ya wingi ('biashara ndogondogo') huchukua 'zi-', si 'i-'.",
+            "kanuni_taasisi", _izi_wingi))
         if BADILI_VIONYESHI:
             # Hubadilisha mpangilio TU kama maneno yanayofuata ni alama ya kituo, mwisho wa maandishi, au kiunganishi
             # (ili kivumishi kisitenganishwe na nomino: 'hii sekta muhimu' haiguswi).
