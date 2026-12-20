@@ -1,3 +1,4 @@
+
 """
 mhariri_pro.py - Mhariri Pro v3.1 (Mfumo C kamili).
 
@@ -185,7 +186,8 @@ def _masuala_ya_alama(t, herufi_kubwa_na_kituo=True, kituo_cha_mwisho=None):
         out.append(_suala("Uakifishaji", ",", [""], m.start(1), 1,
                           "Mkato haiwekwi kabla ya kiunganishi 'ili'.", "alama", 1))
     for m in re.finditer(r"\b(\w+)(?:\s+\1\b)+", t, re.IGNORECASE):
-        if m.group(1).lower() not in MARUDIO_HALALI and len(m.group(1)) >= 3:
+        if (m.group(1).lower() not in MARUDIO_HALALI and len(m.group(1)) >= 3
+                and not re.fullmatch(r"(?:wa|vi|mi|ma|n)dogo|sawa", m.group(1), re.IGNORECASE)):  # 'sawa sawa', 'ndogo ndogo' ni halali
             out.append(_suala("Sarufi", m.group(0), [m.group(1)], m.start(), len(m.group(0)),
                               f"Neno '{m.group(1)}' limerudiwa; kama si marudio ya makusudi (mf. 'sawa sawa'), liondoe.",
                               "alama", 1, chagua_awali=False))
