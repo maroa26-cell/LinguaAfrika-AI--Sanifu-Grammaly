@@ -27,6 +27,8 @@ import muhtasari
 import muhtasari_sauti
 import sarufi_bridge
 import skin_appearance
+import kanuni_za_jamii
+import marekebisho_ya_mtumiaji_ui
 import tafsiri_hati
 import ukaguzi_wa_pili
 import ukaguzi_wa_tafsiri
@@ -923,6 +925,9 @@ if "mhariri" in chaguo_menyu:
                     onyesha_salio()
         except Exception as e:
             onyesha_hitilafu("kuendesha Mhariri Pro", e)
+        _mhariri_wa_mwisho = str_platform.session_state.get("pro_maandishi_ya_mwisho")
+        if _mhariri_wa_mwisho:
+            marekebisho_ya_mtumiaji_ui.onyesha(_mhariri_wa_mwisho, "mhariri", piga_ai=_piga_ai)
 
         # Muhtasari wa maandishi ya mwisho (yaliyosahihishwa/kuhaririwa); kama hayapo bado, wa yaliyoandikwa (hautozwi salio)
         muhtasari.onyesha_muhtasari(
@@ -1110,6 +1115,18 @@ elif "mtafsiri" in chaguo_menyu:
                 _nukuu = f" \u00ab{_m['original']}\u00bb" if _m["original"] else ""
                 _pendekezo = f" Pendekezo: {_m['suggestion']}" if _m["suggestion"] else ""
                 str_platform.write(f"- {_m['maelezo']}{_nukuu}{_pendekezo}")
+
+        # === NAMBA (bila AI) === namba zilizopotea au kuongezeka ghafla
+        _nb = kanuni_za_jamii.namba_zilizotofautiana(_t_mwisho["asili"], _tafsiri_ya_kusema)
+        if _nb["zimepotea"] or _nb["zimeongezeka"]:
+            str_platform.warning(
+                "\u26A0\uFE0F Namba hazilingani kati ya asili na tafsiri. "
+                + (f"Zilizopotea: {', '.join(_nb['zimepotea'][:10])}. " if _nb["zimepotea"] else "")
+                + (f"Zilizoongezeka: {', '.join(_nb['zimeongezeka'][:10])}." if _nb["zimeongezeka"] else ""))
+
+        # === REKEBISHA MWENYEWE === mtumiaji anahariri, Sarufi inajifunza (hakitozwi salio)
+        _tafsiri_ya_kusema = marekebisho_ya_mtumiaji_ui.onyesha(
+            _tafsiri_ya_kusema, "tafsiri", piga_ai=_piga_ai, lugha=_t_mwisho["lengo"])
 
         # Muhtasari (hautozwi salio): wa tafsiri ya mwisho au wa maandishi asili
         # Thamani za radio zinabaki "Tafsiri"/"Maandishi asili" (zinatumika kwenye mantiki); lebo ndiyo inatafsiriwa
