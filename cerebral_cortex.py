@@ -95,6 +95,7 @@ except Exception:
 from kanuni_ya_sarufi import (
     KanuniZaSarufiKiswahili,
     MAELEKEZO_YA_LUGHA,
+    maelekezo_ya_jozi as _maelekezo_ya_jozi,
     KIKOMO_CHA_SAUTI_MB,
     KIKOMO_CHA_HERUFI_ZA_SAUTI,
 )
@@ -932,6 +933,12 @@ class CerebralCortex:
         # v2.2: kanuni za v3.4.2 zinaongezwa pale lugha lengwa ni Kiswahili.
         if "Kiswahili" in str(lengo):
             ziada += KANUNI_ZA_V342
+        # v2.12: kanuni za jozi ya lugha (mf. Kiingereza -> Kiswahili: nahau, vipimo, viambishi vya vitenzi, namba).
+        # Awali zilitumika kwenye Mhariri Sanifu pekee; sasa zinafika pia kwenye mtafsiri mkuu.
+        try:
+            ziada += " " + _maelekezo_ya_jozi(str(chanzo), str(lengo))
+        except Exception:
+            pass
         # v2.1: rejista zote 6 sasa zina maelekezo kamili — kitengo cha 'if' cha awali kimeondolewa.
         ziada += MAELEKEZO_YA_MUKTADHA.get(str(muktadha), "")
         ya_kawaida = (
