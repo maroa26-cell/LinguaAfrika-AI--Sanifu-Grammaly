@@ -1,7 +1,10 @@
-
 """
 kanuni_ya_sarufi.py — Injini Kuu ya Sheria na Kanuni za Sarufi ya Kiswahili Sanifu (BAKITA).
 Inatumiwa na cerebral_cortex.py, mhariri_pro.py na app.py kwa tafsiri za AI Lingual na uhakiki wa maandishi.
+
+Toleo 2.12: Sarufi inasoma kanuni zilizojifunzwa kutokana na marekebisho ya watumiaji (kanuni_za_jamii.py).
+- 'imependekezwa' = pendekezo tu (haitumiki yenyewe); 'imethibitishwa' (na mmiliki) = hutumika kiotomatiki.
+- Maelekezo ya AI (Kiingereza -> Kiswahili): kanuni ya 12 (viambishi vya vitenzi, vivumishi asilia, namba).
 
 Toleo 2.11 (kutoka lingual_africa_sanifu_postprocessor-v2, Jaribio la 1 na la 2):
 - Msamiati (unahitaji chanzo cha Kiingereza, kwa hiyo hauharibu maandishi ya kawaida): 'digital tools', 'tone',
@@ -64,6 +67,10 @@ from __future__ import annotations
 
 import os
 import re
+try:
+    import kanuni_za_jamii as _jamii   # v2.12: kanuni zilizojifunzwa kutoka kwa watumiaji (data, si kodi)
+except Exception:                   # Sarufi lazima ifanye kazi hata bila hizi
+    _jamii = None
 import logging
 from dataclasses import dataclass, field, asdict
 from typing import Optional, Dict, List, Any, Tuple
@@ -152,7 +159,12 @@ MAELEKEZO_YA_JOZI = {
         "10) LINGUISTIC TERMS: 'plural agreements' -> 'upatanisho wa ngeli ya wingi'; 'passive clauses' -> 'vishazi vya kauli ya kutendwa'; "
         "'nested conditions' -> 'masharti yaliyopachikwa'; 'wet ramp' -> 'ngazi iliyolowa'; 'crucial unit' -> 'kipimo muhimu'. "
         "11) FIDELITY: add nothing that is absent from the source ('digital tools' -> 'zana za kidijitali'; only "
-        "'digital learning tools' takes the longer form in rule 16 of the language rules)."
+        "'digital learning tools' takes the longer form in rule 16 of the language rules). "
+        "12) VERB AFFIXES, ADJECTIVES AND NUMBERS: before answering, check every verb's subject, tense and object affixes "
+        "against the noun class of its subject (institutions such as 'serikali' and 'kampuni' take i-/zi-, never a-/wa-); "
+        "give every adjective the concord prefix of its noun and prefer a native Swahili adjective over a literal calque; "
+        "copy every number exactly (never merge, drop, round or move it to another noun), even when clauses are reordered "
+        "or formal wording sits next to everyday speech."
     ),
 }
 
@@ -1388,6 +1400,21 @@ class MkaguziSarufi:
                 makosa.append(Kosa(
                     aina="MTINDO", neno=neno, nafasi=m.start(), urefu=len(neno), ujumbe=ujumbe,
                     mapendekezo=[pendekezo] if pendekezo else [], chanzo=chanzo))
+        # v2.12: kanuni za jamii (zilizojifunzwa kutokana na marekebisho ya watumiaji)
+        if _jamii is not None:
+            try:
+                kanuni_jamii = _jamii.kanuni_za_regex()
+            except Exception:
+                kanuni_jamii = []
+            for muundo, kitendo, chanzo, ujumbe in kanuni_jamii:
+                for m in muundo.finditer(s):
+                    neno = m.group(0)
+                    pendekezo = kitendo(m)
+                    if pendekezo == neno:
+                        continue
+                    makosa.append(Kosa(
+                        aina="MTINDO", neno=neno, nafasi=m.start(), urefu=len(neno), ujumbe=ujumbe,
+                        mapendekezo=[pendekezo], chanzo=chanzo))
         return makosa
 
     # ------------------------------------------------------------
@@ -1492,7 +1519,7 @@ class KanuniZaSarufiKiswahili:
 
     # --- v2.9: marekebisho ya moja kwa moja (inaitwa na sanifu_editor._hariri_mara_moja) ---
     # Vyanzo vya makadirio na aina zisizo salama kutumika bila mtu kuona.
-    _CHANZO_CHA_MAKADIRIO = ("ngeli_matrix", "kiima_kitenzi")
+    _CHANZO_CHA_MAKADIRIO = ("ngeli_matrix", "kiima_kitenzi", "kanuni_jamii")   # kanuni_jamii: pendekezo tu hadi mmiliki athibitishe
     _AINA_ZISIZO_SALAMA = ("TAWALI",)      # marudio na herufi kubwa: yanaweza kuharibu marudio halali
 
     def rekebisha_tafsiri(self, lugha_chanzo: str, chanzo: str, tafsiri: str, awamu: int = 3) -> Dict[str, Any]:
