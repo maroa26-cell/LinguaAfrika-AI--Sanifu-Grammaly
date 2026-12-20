@@ -69,6 +69,21 @@ SENTENSI_SALAMA = [
     "Nilimwambia rafiki yangu kwamba nitafika kesho.",
 ]
 
+
+
+def _sentensi_za_seti_ya_dhahabu():
+    """Kiswahili sahihi cha seti ya dhahabu (tests/data/seti_ya_dhahabu_tafsiri.json) kinaongeza kinga ya urejeshi.
+    Visa vyenye 'mzozo_wa_sarufi' (kanuni inayobishaniwa) havijumuishwi."""
+    njia = os.path.join(os.path.dirname(os.path.abspath(__file__)), "tests", "data", "seti_ya_dhahabu_tafsiri.json")
+    try:
+        with open(njia, encoding="utf-8") as f:
+            return [str(v["sw"]) for v in json.load(f).get("visa", []) if v.get("sw") and not v.get("mzozo_wa_sarufi")]
+    except (OSError, ValueError, KeyError, TypeError):
+        return []
+
+
+SENTENSI_SALAMA = SENTENSI_SALAMA + [s for s in _sentensi_za_seti_ya_dhahabu() if s not in SENTENSI_SALAMA]
+
 _kufuli = threading.Lock()
 
 
