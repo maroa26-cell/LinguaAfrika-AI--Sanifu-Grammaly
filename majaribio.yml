@@ -20,7 +20,7 @@ concurrency:
 
 jobs:
   seti-ya-dhahabu:
-    name: Seti ya dhahabu na kinga (lazima ipite)
+    name: Seti ya dhahabu, uagizaji wa mafaili na majaribio mapya (lazima ipite)
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -32,7 +32,7 @@ jobs:
       - name: Sakinisha vifaa vya majaribio
         run: pip install pytest pandas requests
       - name: Endesha seti ya dhahabu
-        run: python -m pytest tests/test_seti_ya_dhahabu.py -q
+        run: python -m pytest tests/test_seti_ya_dhahabu.py tests/test_uagizaji_wa_mradi.py tests/test_marekebisho_ya_ukaguzi.py tests/test_maandishi_kuwa_sauti.py -q
 
   hakuna-makosa-mapya:
     name: Hakuna makosa mapya kwenye majaribio yote (lazima ipite)
