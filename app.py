@@ -1390,23 +1390,23 @@ elif "sauti" in chaguo_menyu:
             maandishi_sauti = str_platform.text_area(
                 tr("tts_input"),
                 value="Karibu kwenye chombo cha Ourworthlinks Business.",
-                key="tts_input_box", max_chars=MAX_CHARS)
+                key="tts_zamani_input_box", max_chars=MAX_CHARS)
             lugha_tutorial = str_platform.selectbox(
                 tr("tts_language"),
                 ["Kiswahili", "Kiingereza", "Kifaransa", "Kiarabu", "Kireno", "Kichina"],
-                key="tts_lang_select")
+                key="tts_zamani_lang_select")
             _lh_tts = orodha_ya_lahaja(lugha_tutorial)
             tc1, tc2, tc3 = str_platform.columns(3)
             with tc1:
                 lahaja_tts = (str_platform.selectbox(tr("dialect_short"), _lh_tts,
-                                                    key=f"tts_lahaja_{lugha_tutorial}")
+                                                    key=f"tts_zamani_lahaja_{lugha_tutorial}")
                               if len(_lh_tts) > 1 else None)
             with tc2:
-                sauti_tts = str_platform.selectbox(tr("voice_label"), SAUTI_ZA_GEMINI, key="tts_sauti_select")
+                sauti_tts = str_platform.selectbox(tr("voice_label"), SAUTI_ZA_GEMINI, key="tts_zamani_sauti_select")
             with tc3:
                 kasi_tts = str_platform.selectbox(tr("speed_label"), list(KASI_ZA_SAUTI.keys()),
-                                                  key="tts_kasi_select")
-            if str_platform.button(tr("gen_btn"), key="zalisha_tts_btn"):
+                                                  key="tts_zamani_kasi_select")
+            if str_platform.button(tr("gen_btn"), key="zalisha_tts_btn_zamani"):
                 with str_platform.spinner(tr("generating_audio")):
                     try:
                         audio_bytes = ubongo.zindua_jifunze_lugha_audio(
