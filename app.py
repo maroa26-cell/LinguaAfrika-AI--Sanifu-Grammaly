@@ -1,3 +1,4 @@
+
 import streamlit as str_platform
 import os
 import time
@@ -28,6 +29,7 @@ import muhtasari_sauti
 import sarufi_bridge
 import skin_appearance
 import kanuni_za_jamii
+import maandishi_kuwa_sauti
 import marekebisho_ya_ukaguzi
 import marekebisho_ya_mtumiaji_ui
 import tafsiri_hati
@@ -37,7 +39,7 @@ import voice_tutor
 import youtube_imla
 import i18n
 from i18n import language_selector, ensure_ready, tr
-from cerebral_cortex import CerebralCortex, orodha_ya_lahaja, SAUTI_ZA_GEMINI, KASI_ZA_SAUTI
+from cerebral_cortex import CerebralCortex, orodha_ya_lahaja, SAUTI_ZA_GEMINI, KASI_ZA_SAUTI, KIKOMO_CHA_HERUFI_ZA_SAUTI
 
 muda_mwanzo = time.time()
 self_healing_status = "\U0001F7E2 autonomous shield: active & healthy"
@@ -1220,8 +1222,8 @@ elif "sauti" in chaguo_menyu:
     str_platform.markdown(
         f"<h3 style='color: #D97706;'>{html.escape(tr('title_sauti'))}</h3>",
         unsafe_allow_html=True)
-    t_imla, t_youtube, t_jifunze = str_platform.tabs([
-        tr("tab_imla"), tr("tab_youtube"), tr("tab_learn")])
+    t_imla, t_youtube, t_tts, t_jifunze = str_platform.tabs([
+        tr("tab_imla"), tr("tab_youtube"), maandishi_kuwa_sauti.jina_la_kichupo(), tr("tab_learn")])
 
     with t_imla:
         _lugha_imla_tab = str_platform.selectbox(tr("audio_language"),
@@ -1327,6 +1329,12 @@ elif "sauti" in chaguo_menyu:
             muhtasari_sauti.onyesha_muhtasari(
                 str_platform.session_state.get("yt_imla_yt_eneo") or _yt["mhariri"],
                 piga_ai=_piga_ai, ufunguo="youtube")
+
+    with t_tts:
+        # --- Maandishi kuwa Sauti: mtumiaji anaandika maneno, mfumo unayageuza kuwa sauti ---
+        maandishi_kuwa_sauti.onyesha(
+            ubongo, list(MISIMBO_YA_IMLA.keys()), orodha_ya_lahaja, SAUTI_ZA_GEMINI, list(KASI_ZA_SAUTI.keys()),
+            KIKOMO_CHA_HERUFI_ZA_SAUTI, hesabu_maneno, salio_la_bure, ni_premium, onyesha_hitilafu)
 
     with t_jifunze:
         # --- Mwalimu wa Sauti (mazungumzo ya kuongea): inatumia injini za CerebralCortex na salio la maneno ---
