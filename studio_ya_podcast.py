@@ -1,7 +1,7 @@
 """studio_ya_podcast.py - Studio ya podcast: wazungumzaji wa kuchagua + rekodi za mteja, vyote vikiunganishwa kuwa sauti moja.
 
 Mteja:
-  1. Anaunda mwenyeji na wageni 1 hadi 5: jina, sauti (kike/kiume), lahaja, kasi, mtindo.
+  1. Anaunda wenyeji 1 hadi 3 na wageni 0 hadi 5: jina, sauti (kike/kiume), lahaja, kasi, mtindo.
   2. Anarekodi vipande vyake mwenyewe (utangulizi, maoni, n.k.); kila rekodi husafishwa kiotomatiki
      (kimya cha mwanzo/mwisho kinakatwa, sauti inasawazishwa, tahadhari kama sauti ilikatika au ni ndogo mno).
   3. Anaandika hati: kila mstari 'Jina: maneno', pamoja na [rekodi: Jina la kipande] na [pumziko: 1.5].
@@ -25,7 +25,8 @@ import numpy as np
 
 KASI_YA_SAMPULI = 24000            # kasi ya sampuli ya sauti zinazotoka kwenye injini (Azure na Gemini)
 UPEO_WA_WAGENI = 5
-UPEO_WA_WAZUNGUMZAJI = UPEO_WA_WAGENI + 1   # mwenyeji + wageni
+UPEO_WA_WENYEJI = 3
+UPEO_WA_WAZUNGUMZAJI = UPEO_WA_WENYEJI + UPEO_WA_WAGENI
 UPEO_WA_REKODI = 8
 UPEO_WA_REKODI_SEKUNDE = 180
 UPEO_WA_MISTARI = 60
@@ -443,14 +444,12 @@ def gawanya_kwa_hisia(vitu, wazungumzaji, hifadhi):
         if v["aina"] != "hotuba" or v.get("hisia") or wazungumzaji[v["mzungumzaji"]].get("hisia") != "auto":
             matokeo.append(v)
             continue
-        vipande = []
+        mfuatano = []
         for x in sentensi_za(v["maandishi"]):
             h = hifadhi.get(x, (None, ""))[0]
-            if vipande and vipande[-1]["hisia_auto"] == h:
-                vipande[-1]["maandishi"] += " " + x
-            else:
-                vipande.append({**v, "maandishi": x, "hisia_auto": h, "endelea": bool(vipande)})
-        matokeo += vipande
+            if h and (not mfuatano or mfuatano[-1] != h):
+                mfuatano.append(h)
+        matokeo.append({**v, "hisia_auto": tuple(mfuatano)})
     return matokeo
 
 
@@ -460,7 +459,8 @@ def mz_ya_mstari(wazungumzaji, v):
     if not mz.get("haiba"):
         return mz
     chaguo = v.get("hisia") or (mz.get("hisia") if mz.get("hisia") != "auto" else v.get("hisia_auto"))
-    hisia = HISIA.get(chaguo, HISIA["auto"])[2]
+    mfuatano = chaguo if isinstance(chaguo, tuple) else (chaguo,)
+    hisia = ", then ".join(HISIA[h][2] for h in mfuatano if h in HISIA and h != "auto")
     hisia = hisia or "show the emotion that fits the meaning of these words"
     sehemu = [mz.get("lafudhi"), mz.get("mtindo"), f"speak as {mz['haiba']}", hisia,
               "sound like a real person in conversation, with natural breathing and intonation"]
@@ -566,7 +566,7 @@ _MANENO = {
         "maelezo": ("Tengeneza podcast: weka wazungumzaji na uwachagulie sauti, andika hati, na ukipenda ongeza rekodi zako mwenyewe. "
                     "Mfumo unaunganisha kila kitu kuwa sauti moja."),
         "lugha": "Lugha ya podcast", "pumziko": "Pumziko kati ya mazungumzo (sekunde)",
-        "idadi": "Idadi ya wageni (1 hadi 5)", "mz": "Mgeni {n}", "mwenyeji": "Mwenyeji",
+        "idadi": "Idadi ya wageni (0 hadi 5)", "idadi_wenyeji": "Idadi ya wenyeji (1 hadi 3)", "mz": "Mgeni {n}", "mwenyeji": "Mwenyeji",
         "muhtasari": "Wazungumzaji wako", "sauti_sawa": "Sauti {s} imetumiwa na zaidi ya mtu mmoja: {w}. Badilisha ili wasikike tofauti.", "jina": "Jina", "sauti": "Sauti", "lahaja": "Lahaja",
         "kasi": "Kasi", "mtindo": "Mtindo", "kike": "kike", "kiume": "kiume",
         "jina_tupu": "Kila mzungumzaji anahitaji jina la kipekee (bila : au [ ]).",
@@ -590,7 +590,7 @@ _MANENO = {
         "nimeona": "Kwenye matini nimeona wazungumzaji {n}: {w}.",
         "wapya": "Hawa hawajaandaliwa. Chagua walio wazungumzaji kweli:", "waongeze": "Waongeze",
         "si_majina": "Hakuna kati yao aliye mzungumzaji",
-        "wengi": "Wazungumzaji wamezidi: mwisho ni mwenyeji na wageni 5.",
+        "wengi": "Wazungumzaji wamezidi: mwisho ni wenyeji 3 na wageni 5.",
         "thibitisha": "Je, idadi na majina haya ni sahihi?", "ni_sahihi": "Ndiyo, ni sahihi",
         "kimya_w": "Hawana maneno kwenye matini: {w}. Ongeza maneno yao au punguza idadi ya wageni.",
         "kagua": "\U0001F50D Kagua maandishi", "andika_kwanza": "Andika maneno yako kwanza, kisha bonyeza 'Kagua maandishi'.",
@@ -605,7 +605,7 @@ _MANENO = {
         "salio_dogo": "Maneno yamezidi salio lako: yanahitajika maneno {n}, umebakiwa na {b}. Punguza maneno au ongeza salio.",
         "mkaguzi": "Mistari {m} \u00b7 rekodi {r} \u00b7 maneno {w}. Mipya ya kutengenezwa: {n} (maneno {nw}).",
         "tengeneza": "\U0001F399\uFE0F Tengeneza podcast", "inatengeneza": "Inatengeneza sauti ({i}/{j})...",
-        "imeshindwa": "Mistari hii haikuweza kutengenezwa: {m}. Bonyeza tena kujaribu; mistari iliyofanikiwa haitakatwa salio mara mbili.",
+        "imeshindwa": "Mistari hii haikuweza kutengenezwa: {m}. Huenda kikomo cha huduma ya sauti kimefikiwa; subiri kisha ubonyeze tena; mistari iliyofanikiwa haitakatwa salio mara mbili.",
         "tayari": "Podcast iko tayari: dakika {d}.", "ratiba": "Ratiba ya muda (show notes)",
         "pakua": "\u2B07\uFE0F Pakua podcast (WAV)", "pakua_ratiba": "\u2B07\uFE0F Pakua ratiba (.txt)",
         "pakua_malipo": "Kupakua ni kwa watumiaji wanaolipia. Unaweza kusikiliza hapa.",
@@ -617,7 +617,7 @@ _MANENO = {
         "maelezo": ("Make a podcast: set up speakers and pick a voice for each, write a script, and optionally add your own recordings. "
                     "The system joins everything into one audio file."),
         "lugha": "Podcast language", "pumziko": "Pause between turns (seconds)",
-        "idadi": "Number of guests (1 to 5)", "mz": "Guest {n}", "mwenyeji": "Host",
+        "idadi": "Number of guests (0 to 5)", "idadi_wenyeji": "Number of hosts (1 to 3)", "mz": "Guest {n}", "mwenyeji": "Host",
         "muhtasari": "Your speakers", "sauti_sawa": "Voice {s} is used by more than one person: {w}. Change it so they sound different.", "jina": "Name", "sauti": "Voice", "lahaja": "Dialect",
         "kasi": "Speed", "mtindo": "Style", "kike": "female", "kiume": "male",
         "jina_tupu": "Each speaker needs a unique name (without : or [ ]).",
@@ -640,7 +640,7 @@ _MANENO = {
         "nimeona": "I found {n} speakers in the text: {w}.",
         "wapya": "These are not set up yet. Select the ones who really are speakers:", "waongeze": "Add them",
         "si_majina": "None of them is a speaker",
-        "wengi": "Too many speakers: the limit is a host and 5 guests.",
+        "wengi": "Too many speakers: the limit is 3 hosts and 5 guests.",
         "thibitisha": "Are this number and these names correct?", "ni_sahihi": "Yes, correct",
         "kimya_w": "No words in the text for: {w}. Add their words or reduce the number of guests.",
         "kagua": "\U0001F50D Check text", "andika_kwanza": "Type your words first, then press 'Check text'.",
@@ -655,7 +655,7 @@ _MANENO = {
         "salio_dogo": "Your text exceeds your balance: {n} words needed, {b} left. Shorten it or top up.",
         "mkaguzi": "Lines {m} \u00b7 recordings {r} \u00b7 words {w}. New to generate: {n} (words {nw}).",
         "tengeneza": "\U0001F399\uFE0F Make podcast", "inatengeneza": "Generating speech ({i}/{j})...",
-        "imeshindwa": "These lines could not be generated: {m}. Press again to retry; lines that succeeded are not charged twice.",
+        "imeshindwa": "These lines could not be generated: {m}. The voice service limit may have been reached; wait, then press again; lines that succeeded are not charged twice.",
         "tayari": "Your podcast is ready: {d} minutes.", "ratiba": "Timeline (show notes)",
         "pakua": "\u2B07\uFE0F Download podcast (WAV)", "pakua_ratiba": "\u2B07\uFE0F Download timeline (.txt)",
         "pakua_malipo": "Downloading is for paying users. You can listen here.",
@@ -682,7 +682,9 @@ def jina_la_kichupo():
     return L("kichupo")
 
 
-JINA_ZA_MSINGI = ["Mwenyeji"] + [f"Mgeni {n}" for n in range(1, UPEO_WA_WAGENI + 1)]
+JINA_ZA_MSINGI = ["Mwenyeji"] + [f"Mgeni {n}" for n in range(1, UPEO_WA_WAGENI + 1)] + ["Mwenyeji 2", "Mwenyeji 3"]
+NAFASI_ZA_WENYEJI = [0, 6, 7]     # namba za visanduku; hazibadiliki idadi inapobadilika
+NAFASI_ZA_WAGENI = [1, 2, 3, 4, 5]
 
 
 def onyesha(ubongo, orodha_ya_lugha, orodha_ya_lahaja, orodha_ya_sauti, orodha_ya_kasi, staili, jinsia,
@@ -697,15 +699,23 @@ def onyesha(ubongo, orodha_ya_lugha, orodha_ya_lahaja, orodha_ya_sauti, orodha_y
 
     # ---- Wazungumzaji
     st.session_state.setdefault(k("wageni"), 1)
-    wageni = st.number_input(L("idadi"), 1, UPEO_WA_WAGENI, key=k("wageni"))
-    idadi = int(wageni) + 1                                   # pamoja na mwenyeji
+    st.session_state.setdefault(k("wenyeji"), 1)
+    c3, c4 = st.columns(2)
+    wenyeji = int(c3.number_input(L("idadi_wenyeji"), 1, UPEO_WA_WENYEJI, key=k("wenyeji")))
+    wageni = int(c4.number_input(L("idadi"), 0, UPEO_WA_WAGENI, key=k("wageni")))
+    zilizopo = NAFASI_ZA_WENYEJI[:wenyeji] + NAFASI_ZA_WAGENI[:wageni]
+    idadi = len(zilizopo)
     lahaja_orodha = orodha_ya_lahaja(lugha) or []
     wazungumzaji = {}
     n_ui = 1 if _lugha_ya_ui() == "en" else 0
     hazijajazwa, hazipatani = [], []
     muhtasari = []
-    for i in range(idadi):
-        wadhifa = L("mwenyeji") if i == 0 else L("mz", n=i)
+    for i in zilizopo:
+        if i in NAFASI_ZA_WAGENI:
+            wadhifa = L("mz", n=i)
+        else:
+            namba = NAFASI_ZA_WENYEJI.index(i) + 1
+            wadhifa = L("mwenyeji") + (f" {namba}" if wenyeji > 1 else "")
         with st.expander(wadhifa, expanded=True):
             def chagua(safu, lebo, data, jina_k):
                 return safu.selectbox(lebo, list(data), index=None, placeholder=L("chagua"), key=k(f"{jina_k}_{i}"),
@@ -830,17 +840,20 @@ def onyesha(ubongo, orodha_ya_lugha, orodha_ya_lahaja, orodha_ya_sauti, orodha_y
     bonyeza, kazi, vitu, maneno_mapya = False, [], [], 0
 
     def waongeze(wapya, waliopo_kwenye_matini):
-        majina = [st.session_state[k(f"jina_{i}")].strip() for i in range(idadi)]
-        # kwanza tumia nafasi zenye majina ya msingi ambayo hayamo kwenye matini, kisha ongeza wageni
-        nafasi = [i for i, n in enumerate(majina)
-                  if n == JINA_ZA_MSINGI[i] and _kawaida(n) not in waliopo_kwenye_matini]
-        nafasi += list(range(idadi, UPEO_WA_WAZUNGUMZAJI))
+        # kwanza nafasi zenye majina ya msingi ambayo hayamo kwenye matini, kisha wageni wapya, kisha wenyeji
+        nafasi = [i for i in zilizopo
+                  if st.session_state[k(f"jina_{i}")].strip() == JINA_ZA_MSINGI[i]
+                  and _kawaida(JINA_ZA_MSINGI[i]) not in waliopo_kwenye_matini]
+        nafasi += [i for i in NAFASI_ZA_WAGENI + NAFASI_ZA_WENYEJI if i not in zilizopo]
         if len(wapya) > len(nafasi):
             st.session_state[k("wamezidi")] = True
             return
         for jina_jipya, i in zip(wapya, nafasi):
             st.session_state[k(f"jina_{i}")] = jina_jipya
-            st.session_state[k("wageni")] = max(st.session_state[k("wageni")], i)
+            if i in NAFASI_ZA_WAGENI:
+                st.session_state[k("wageni")] = max(st.session_state[k("wageni")], i)
+            else:
+                st.session_state[k("wenyeji")] = max(st.session_state[k("wenyeji")], NAFASI_ZA_WENYEJI.index(i) + 1)
 
     wasubiri = False
     if not imezuiwa and st.session_state.get(k("imekaguliwa")) == sasa:
@@ -945,7 +958,7 @@ def onyesha(ubongo, orodha_ya_lugha, orodha_ya_lahaja, orodha_ya_sauti, orodha_y
                     except Exception as e:
                         print(f"[studio_ya_podcast] {type(e).__name__}: {str(e)[:100]}")
                         return None
-                for x, wav in zip(kazi, _endesha_sambamba(piga, kazi, wafanyakazi=3) if kazi else []):
+                for x, wav in zip(kazi, _endesha_sambamba(piga, kazi, wafanyakazi=1) if kazi else []):
                     if wav:
                         kashe[x["funguo"]] = wav
                         salio_la_bure.ongeza(hesabu_maneno(x["maandishi"]))
