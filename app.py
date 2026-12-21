@@ -28,6 +28,7 @@ import muhtasari_sauti
 import sarufi_bridge
 import skin_appearance
 import kanuni_za_jamii
+import marekebisho_ya_ukaguzi
 import marekebisho_ya_mtumiaji_ui
 import tafsiri_hati
 import ukaguzi_wa_pili
@@ -1115,6 +1116,15 @@ elif "mtafsiri" in chaguo_menyu:
                 _nukuu = f" \u00ab{_m['original']}\u00bb" if _m["original"] else ""
                 _pendekezo = f" Pendekezo: {_m['suggestion']}" if _m["suggestion"] else ""
                 str_platform.write(f"- {_m['maelezo']}{_nukuu}{_pendekezo}")
+
+            # === REKEBISHA MAKOSA YALIYOPATIKANA === tafsiri mpya bila kukagua tena, yenye kitufe cha pili cha kunakili
+            _tafsiri_mpya = marekebisho_ya_ukaguzi.onyesha_kitufe(
+                _t_mwisho["asili"], _tafsiri_ya_kusema, _uk,
+                lambda mfumo, ujumbe: (_piga_ai(mfumo, ujumbe), "ai"),
+                lugha_chanzo=_t_mwisho["chanzo"], lugha_lengwa=_t_mwisho["lengo"],
+                inaruhusiwa=salio_la_bure.ruhusu)
+            if _tafsiri_mpya:
+                _tafsiri_ya_kusema = _tafsiri_mpya      # matamshi, muhtasari na uhariri vitatumia tafsiri mpya
 
         # === NAMBA (bila AI) === namba zilizopotea au kuongezeka ghafla
         _nb = kanuni_za_jamii.namba_zilizotofautiana(_t_mwisho["asili"], _tafsiri_ya_kusema)
