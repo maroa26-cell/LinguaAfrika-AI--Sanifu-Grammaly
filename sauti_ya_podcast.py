@@ -1,0 +1,577 @@
+"""studio_ya_podcast.py - Studio ya podcast: wazungumzaji wa kuchagua + rekodi za mteja, vyote vikiunganishwa kuwa sauti moja.
+
+Mteja:
+  1. Anaunda wazungumzaji (hadi 4): jina, sauti (kike/kiume), lahaja, kasi, mtindo.
+  2. Anarekodi vipande vyake mwenyewe (utangulizi, maoni, n.k.); kila rekodi husafishwa kiotomatiki
+     (kimya cha mwanzo/mwisho kinakatwa, sauti inasawazishwa, tahadhari kama sauti ilikatika au ni ndogo mno).
+  3. Anaandika hati: kila mstari 'Jina: maneno', pamoja na [rekodi: Jina la kipande] na [pumziko: 1.5].
+  4. Mfumo hutengeneza sauti ya kila mstari (kwa sauti ya mzungumzaji wake), huzisawazisha, na kuziunganisha na
+     rekodi za mteja kuwa podcast moja yenye ratiba ya muda (kwa 'show notes').
+
+Mistari ambayo haijabadilika haitengenezwi upya wala kukatwa salio tena (kashe), kwa hiyo kurekebisha mstari mmoja
+kwenye hati ya mistari 30 kunagharimu mstari mmoja tu.
+
+Injini ni ile ile ya CerebralCortex.zindua_jifunze_lugha_audio (WAV ya 24 kHz). Sehemu safi (bila Streamlit) ziko juu;
+kiolesura kiko chini kwenye onyesha().
+"""
+import difflib
+import hashlib
+import io
+import re
+import wave
+
+import numpy as np
+
+KASI_YA_SAMPULI = 24000            # kasi ya sampuli ya sauti zinazotoka kwenye injini (Azure na Gemini)
+UPEO_WA_WAZUNGUMZAJI = 4
+UPEO_WA_REKODI = 8
+UPEO_WA_REKODI_SEKUNDE = 180
+UPEO_WA_MISTARI = 60
+UPEO_WA_HERUFI_KWA_MSTARI = 1500
+UPEO_WA_HERUFI_JUMLA = 12000
+PUMZIKO_MSINGI = 0.5
+LENGO_RMS_DB = -20.0
+KILELE_JUU = 0.97
+PAKUA_KWA_WOTE = False             # false = wanaolipia pekee wanapakua; wa bure wanasikiliza tu
+
+
+# ---------------------------------------------------------------- Sauti: kusoma, kuandika, kubadilisha
+
+def soma_wav(data):
+    """WAV (8/16/24/32-bit PCM) -> (sampuli za float32 mono kati ya -1 na 1, kasi ya sampuli)."""
+    with wave.open(io.BytesIO(data)) as w:
+        ch, sw, rate, n = w.getnchannels(), w.getsampwidth(), w.getframerate(), w.getnframes()
+        raw = w.readframes(n)
+    raw = raw[: len(raw) - len(raw) % (ch * sw)]
+    if sw == 2:
+        a = np.frombuffer(raw, "<i2").astype(np.float32) / 32768.0
+    elif sw == 1:
+        a = (np.frombuffer(raw, "u1").astype(np.float32) - 128.0) / 128.0
+    elif sw == 3:
+        b = np.frombuffer(raw, np.uint8).reshape(-1, 3).astype(np.int32)
+        v = b[:, 0] | (b[:, 1] << 8) | (b[:, 2] << 16)
+        a = np.where(v >= 1 << 23, v - (1 << 24), v).astype(np.float32) / 8388608.0
+    elif sw == 4:
+        a = np.frombuffer(raw, "<i4").astype(np.float32) / 2147483648.0
+    else:
+        raise ValueError("muundo wa WAV hautumiki")
+    if ch > 1:
+        a = a.reshape(-1, ch).mean(axis=1)
+    return a, rate
+
+
+def andika_wav(a, rate=KASI_YA_SAMPULI):
+    pcm = (np.clip(a, -1.0, 1.0) * 32767.0).astype("<i2").tobytes()
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(rate)
+        w.writeframes(pcm)
+    return buf.getvalue()
+
+
+def badilisha_kasi(a, r1, r2):
+    """Hubadilisha kasi ya sampuli (mstari; kwa kupunguza, hutangulia na kichujio cha wastani ili kuepuka upotoshaji)."""
+    if r1 == r2 or a.size == 0:
+        return a
+    if r2 < r1:
+        w = max(1, int(round(r1 / r2)))
+        if w > 1:
+            a = _wastani_unaosogea(a, w)
+    n_mpya = max(1, int(round(a.size * r2 / r1)))
+    return np.interp(np.arange(n_mpya) * (r1 / r2), np.arange(a.size), a).astype(np.float32)
+
+
+def _wastani_unaosogea(a, w):
+    """Wastani unaosogea wa dirisha w kwa muda wa O(n) (cumsum)."""
+    if w <= 1 or a.size == 0:
+        return a
+    ukingo = np.pad(a, (w // 2, w - 1 - w // 2), mode="edge")
+    cs = np.concatenate(([0.0], np.cumsum(ukingo, dtype=np.float64)))
+    return ((cs[w:] - cs[:-w]) / w).astype(np.float32)[: a.size]
+
+
+def _db(x):
+    return 20.0 * float(np.log10(max(float(x), 1e-9)))
+
+
+def _rms(a):
+    return float(np.sqrt(np.mean(a * a))) if a.size else 0.0
+
+
+def _fremu_rms(a, rate, ms=20):
+    n = max(1, int(rate * ms / 1000))
+    k = a.size // n
+    if k == 0:
+        return np.array([_rms(a)]), n
+    f = a[: k * n].reshape(k, n)
+    return np.sqrt((f * f).mean(axis=1)), n
+
+
+def _fade(a, rate, ms_mwanzo=10, ms_mwisho=10):
+    a = a.copy()
+    n1, n2 = min(a.size, int(rate * ms_mwanzo / 1000)), min(a.size, int(rate * ms_mwisho / 1000))
+    if n1:
+        a[:n1] *= np.linspace(0, 1, n1, dtype=np.float32)
+    if n2:
+        a[-n2:] *= np.linspace(1, 0, n2, dtype=np.float32)
+    return a
+
+
+def _sawazisha(a, rate, lengo_db=LENGO_RMS_DB, upeo_wa_nyongeza_db=24.0):
+    """Hurekebisha sauti ifikie kiwango cha RMS cha lengo (kwa sehemu zenye sauti tu), bila kuvuka KILELE_JUU."""
+    fr, _ = _fremu_rms(a, rate)
+    juu = float(np.percentile(fr, 95)) if fr.size else 0.0
+    kizingiti = max(10 ** (-50 / 20), juu * 10 ** (-35 / 20))
+    hai = fr[fr > kizingiti]
+    rms_hai = float(np.sqrt(np.mean(hai ** 2))) if hai.size else _rms(a)
+    if rms_hai <= 1e-6:
+        return a, 0.0, _db(rms_hai)
+    g_db = min(lengo_db - _db(rms_hai), upeo_wa_nyongeza_db)
+    g = 10 ** (g_db / 20)
+    kilele = float(np.max(np.abs(a))) * g
+    if kilele > KILELE_JUU:
+        g *= KILELE_JUU / kilele
+        g_db = _db(g)
+    return (a * g).astype(np.float32), g_db, _db(rms_hai)
+
+
+def linganisha_kiwango(a, rate=KASI_YA_SAMPULI, lengo_db=LENGO_RMS_DB):
+    """Husawazisha sauti za wazungumzaji tofauti ziwe na nguvu sawa."""
+    if a.size == 0:
+        return a
+    return _sawazisha(a, rate, lengo_db)[0]
+
+
+def safisha_rekodi(a, rate, lengo_db=LENGO_RMS_DB):
+    """Husafisha rekodi ya mteja. Hurudisha (sampuli mpya, ripoti). Sampuli tupu kama hakuna sauti ya kutosha."""
+    r = {"urefu_asili": round(a.size / max(rate, 1), 2), "onyo": [], "kimya_kilichokatwa": 0.0,
+         "kilele_db": None, "rms_db": None, "nyongeza_db": 0.0}
+    if a.size < rate * 0.2:
+        r["onyo"].append("fupi")
+        return np.zeros(0, np.float32), r
+    a = a.astype(np.float32)
+    kukatika = float(np.mean(np.abs(a) >= 0.99))
+    a = a - float(a.mean())                                            # ondoa DC
+    a = a - _wastani_unaosogea(a, max(3, int(rate / 80)))              # chujio cha juu (~80 Hz): ondoa mngurumo wa chini
+    r["kilele_db"] = round(_db(np.max(np.abs(a))), 1)
+    fr, n = _fremu_rms(a, rate)
+    kizingiti = max(10 ** (-50 / 20), float(np.percentile(fr, 95)) * 10 ** (-35 / 20))
+    hai = np.where(fr > kizingiti)[0]
+    if hai.size == 0:
+        r["onyo"].append("kimya")
+        return np.zeros(0, np.float32), r
+    pedi = int(0.15 * rate)
+    s, e = max(0, int(hai[0]) * n - pedi), min(a.size, (int(hai[-1]) + 1) * n + pedi)
+    r["kimya_kilichokatwa"] = round((a.size - (e - s)) / rate, 2)
+    a = a[s:e]
+    a, g_db, rms_db = _sawazisha(a, rate, lengo_db)
+    r["rms_db"], r["nyongeza_db"] = round(rms_db, 1), round(g_db, 1)
+    a = _fade(a, rate)
+    if kukatika > 0.002:
+        r["onyo"].append("kukatika")
+    if rms_db < -45:
+        r["onyo"].append("ndogo")
+    elif g_db > 18:
+        r["onyo"].append("imeongezwa_sana")
+    r["urefu_mpya"] = round(a.size / rate, 2)
+    return a, r
+
+
+def unganisha(vipande, pumziko_baada, rate=KASI_YA_SAMPULI):
+    """Huunganisha vipande na ukimya kati yake. Hurudisha (sampuli, [(mwanzo, mwisho) sekunde kwa kila kipande])."""
+    sehemu, nafasi, t = [], [], 0
+    for a, p in zip(vipande, pumziko_baada):
+        nafasi.append((round(t / rate, 2), round((t + a.size) / rate, 2)))
+        n_p = int(max(0.0, p) * rate)
+        sehemu += [a, np.zeros(n_p, np.float32)]
+        t += a.size + n_p
+    if not sehemu:
+        return np.zeros(0, np.float32), []
+    jumla = np.concatenate(sehemu)
+    kilele = float(np.max(np.abs(jumla))) if jumla.size else 0.0
+    if kilele > KILELE_JUU:
+        jumla = jumla * (KILELE_JUU / kilele)
+    return _fade(jumla, rate, 5, 30), nafasi
+
+
+# ---------------------------------------------------------------- Hati: kuichanganua
+
+_MSTARI_WA_MZUNGUMZAJI = re.compile(r"^\s*([^\W\d_][\w .'\u2019\-]{0,30}?)\s*[:\uFF1A]\s*(.*)$", re.UNICODE)
+_PUMZIKO = re.compile(r"^\s*\[\s*pumziko\s*[: ]\s*(\d+(?:[.,]\d+)?)\s*(?:s|sek\w*)?\s*\]\s*$", re.IGNORECASE)
+_REKODI = re.compile(r"^\s*\[\s*(?:rekodi|sauti|clip)\s*[: ]\s*(.+?)\s*\]\s*$", re.IGNORECASE)
+
+
+def _kawaida(x):
+    return " ".join(str(x).split()).lower()
+
+
+def changanua_hati(maandishi, wazungumzaji, rekodi=()):
+    """Hurudisha (vitu, makosa). vitu: [{'aina':'hotuba','mzungumzaji','maandishi','mstari'} | {'aina':'rekodi','jina'} |
+    {'aina':'pumziko','sekunde'}]. makosa: ujumbe wa Kiswahili wenye namba ya mstari."""
+    majina = {_kawaida(n): n for n in wazungumzaji}
+    rekodi_zote = {_kawaida(n): n for n in rekodi}
+    vitu, makosa = [], []
+    for i, mstari in enumerate((maandishi or "").splitlines(), 1):
+        s = mstari.strip()
+        if not s or s.startswith("#"):
+            continue
+        m = _PUMZIKO.match(s)
+        if m:
+            vitu.append({"aina": "pumziko", "sekunde": min(5.0, max(0.1, float(m.group(1).replace(",", "."))))})
+            continue
+        m = _REKODI.match(s)
+        if m:
+            jina = rekodi_zote.get(_kawaida(m.group(1)))
+            if jina is None:
+                karibu = difflib.get_close_matches(_kawaida(m.group(1)), list(rekodi_zote), n=1, cutoff=0.6)
+                ushauri = f" Je, ulimaanisha '{rekodi_zote[karibu[0]]}'?" if karibu else (
+                    " Bado hujarekodi kipande chochote." if not rekodi_zote else "")
+                makosa.append(f"Mstari {i}: kipande cha rekodi '{m.group(1)}' hakipo.{ushauri}")
+            else:
+                vitu.append({"aina": "rekodi", "jina": jina})
+            continue
+        m = _MSTARI_WA_MZUNGUMZAJI.match(s)
+        if m:
+            jina_la_kwanza, maneno = m.group(1).strip(), m.group(2).strip()
+            mzungumzaji = majina.get(_kawaida(jina_la_kwanza))
+            if mzungumzaji is not None:
+                if not maneno:
+                    makosa.append(f"Mstari {i}: '{mzungumzaji}' hana maneno ya kusema.")
+                else:
+                    vitu.append({"aina": "hotuba", "mzungumzaji": mzungumzaji, "maandishi": maneno, "mstari": i})
+                continue
+            karibu = difflib.get_close_matches(_kawaida(jina_la_kwanza), list(majina), n=1, cutoff=0.6)
+            if karibu or not vitu or vitu[-1]["aina"] != "hotuba":
+                ushauri = f" Je, ulimaanisha '{majina[karibu[0]]}'?" if karibu else " Ongeza mzungumzaji huyu juu, au tumia jina lililopo."
+                makosa.append(f"Mstari {i}: mzungumzaji '{jina_la_kwanza}' hajaundwa.{ushauri}")
+                continue
+            # si jina la mzungumzaji (mf. "Tazama hii: ..."): ni mwendelezo wa mstari uliotangulia
+        if vitu and vitu[-1]["aina"] == "hotuba":
+            vitu[-1]["maandishi"] += " " + s
+        else:
+            makosa.append(f"Mstari {i}: anza na jina la mzungumzaji, mfano 'Mwenyeji: Karibuni sote'.")
+    hotuba = [v for v in vitu if v["aina"] == "hotuba"]
+    if len(hotuba) > UPEO_WA_MISTARI:
+        makosa.append(f"Mistari ya mazungumzo ni {len(hotuba)}; kikomo ni {UPEO_WA_MISTARI}. Gawa podcast sehemu mbili.")
+    for v in hotuba:
+        if len(v["maandishi"]) > UPEO_WA_HERUFI_KWA_MSTARI:
+            makosa.append(f"Mstari {v['mstari']}: ni mrefu mno (herufi {len(v['maandishi'])}, kikomo {UPEO_WA_HERUFI_KWA_MSTARI}). Ugawe.")
+    if sum(len(v["maandishi"]) for v in hotuba) > UPEO_WA_HERUFI_JUMLA:
+        makosa.append(f"Hati ni ndefu mno (kikomo herufi {UPEO_WA_HERUFI_JUMLA}). Gawa podcast sehemu mbili.")
+    return vitu, makosa
+
+
+def funguo_la_mstari(lugha, maandishi, mz):
+    """Kitambulisho cha mstari + sauti yake: mabadiliko yoyote yakifanyika, mstari hutengenezwa upya; vinginevyo kashe."""
+    kamba = "|".join([str(lugha), maandishi, str(mz["sauti"]), str(mz.get("lahaja") or ""), str(mz["kasi"]), str(mz.get("mtindo") or "")])
+    return hashlib.sha1(kamba.encode("utf-8")).hexdigest()[:16]
+
+
+def kazi_zinazohitajika(vitu, wazungumzaji, lugha, kashe):
+    """Mistari isiyo kwenye kashe: [{'funguo','mzungumzaji','maandishi'}] (bila marudio)."""
+    kazi, ameona = [], set()
+    for v in vitu:
+        if v["aina"] != "hotuba":
+            continue
+        f = funguo_la_mstari(lugha, v["maandishi"], wazungumzaji[v["mzungumzaji"]])
+        if f not in kashe and f not in ameona:
+            ameona.add(f)
+            kazi.append({"funguo": f, "mzungumzaji": v["mzungumzaji"], "maandishi": v["maandishi"]})
+    return kazi
+
+
+def _saa(s):
+    s = int(round(s))
+    return f"{s // 3600:02d}:{(s % 3600) // 60:02d}:{s % 60:02d}"
+
+
+def jenga_podcast(vitu, wazungumzaji, lugha, kashe, rekodi, pumziko_msingi=PUMZIKO_MSINGI):
+    """Hurudisha {'wav': bytes, 'muda': sekunde, 'ratiba': [{'mwanzo','mwisho','lebo'}], 'maandishi_ya_ratiba': str}.
+    kashe: {funguo: wav bytes ya mstari}; rekodi: {jina: wav bytes iliyosafishwa}."""
+    vipande, pumziko, lebo = [], [], []
+    mwanzo_tupu = 0.0
+    for v in vitu:
+        if v["aina"] == "hotuba":
+            a, r = soma_wav(kashe[funguo_la_mstari(lugha, v["maandishi"], wazungumzaji[v["mzungumzaji"]])])
+            vipande.append(linganisha_kiwango(badilisha_kasi(a, r, KASI_YA_SAMPULI)))
+            pumziko.append(pumziko_msingi)
+            lebo.append(f"{v['mzungumzaji']}: {v['maandishi']}")
+        elif v["aina"] == "rekodi":
+            a, r = soma_wav(rekodi[v["jina"]]["wav"] if isinstance(rekodi[v["jina"]], dict) else rekodi[v["jina"]])
+            vipande.append(badilisha_kasi(a, r, KASI_YA_SAMPULI))
+            pumziko.append(pumziko_msingi)
+            lebo.append(f"[Rekodi: {v['jina']}]")
+        elif v["aina"] == "pumziko":
+            if pumziko:
+                pumziko[-1] = v["sekunde"]
+            else:
+                mwanzo_tupu = v["sekunde"]
+    if not vipande:
+        raise ValueError("hati haina maneno wala rekodi")
+    if mwanzo_tupu:
+        vipande.insert(0, np.zeros(0, np.float32))
+        pumziko.insert(0, mwanzo_tupu)
+        lebo.insert(0, "")
+    sauti, nafasi = unganisha(vipande, pumziko)
+    ratiba = [{"mwanzo": m, "mwisho": e, "lebo": l} for (m, e), l in zip(nafasi, lebo) if l]
+    return {
+        "wav": andika_wav(sauti), "muda": round(sauti.size / KASI_YA_SAMPULI, 1), "ratiba": ratiba,
+        "maandishi_ya_ratiba": "\n".join(f"[{_saa(x['mwanzo'])}] {x['lebo']}" for x in ratiba),
+    }
+
+
+# ---------------------------------------------------------------- Rekodi za mteja (hali kwenye dict ya kikao)
+
+def ongeza_rekodi(hali, jina, wav):
+    """Husafisha rekodi na kuiweka kwenye hali (dict). Hurudisha (ripoti, kosa|None). Haitupi hitilafu kwa data mbovu."""
+    jina = " ".join(str(jina or "").split())
+    if not jina or re.search(r"[\[\]:\uFF1A]", jina) or len(jina) > 30:
+        return None, "Jina la kipande lisiwe tupu, lisizidi herufi 30, na lisiwe na [ ] au :"
+    if _kawaida(jina) in {_kawaida(k) for k in hali} or len(hali) >= UPEO_WA_REKODI:
+        return None, "Jina hili tayari lipo, au vipande vimefikia kikomo (" + str(UPEO_WA_REKODI) + ")."
+    try:
+        a, rate = soma_wav(wav)
+    except Exception:
+        return None, "Rekodi haikusomeka. Tumia WAV (rekodi ya moja kwa moja au faili la .wav)."
+    if a.size / max(rate, 1) > UPEO_WA_REKODI_SEKUNDE:
+        return None, f"Rekodi ni ndefu mno (kikomo sekunde {UPEO_WA_REKODI_SEKUNDE}). Igawe vipande."
+    safi, ripoti = safisha_rekodi(badilisha_kasi(a, rate, KASI_YA_SAMPULI), KASI_YA_SAMPULI)
+    if safi.size == 0:
+        return ripoti, ("Rekodi ni fupi mno." if "fupi" in ripoti["onyo"] else "Hakuna sauti iliyosikika kwenye rekodi (ni kimya). Rekodi tena karibu na kipaza sauti.")
+    hali[jina] = {"wav": andika_wav(safi), "ripoti": ripoti}
+    return ripoti, None
+
+
+MAELEZO_YA_ONYO = {
+    "kukatika": "Sauti ilikatika (ilikuwa kubwa mno kwa kipaza sauti). Rekodi tena ukiwa mbali kidogo na simu au kipaza sauti.",
+    "ndogo": "Sauti ilikuwa ndogo mno; kelele inaweza kusikika. Sogea karibu na kipaza sauti.",
+    "imeongezwa_sana": "Sauti iliongezwa kwa kiasi kikubwa; kelele ya mazingira inaweza kuongezeka.",
+}
+
+
+# ---------------------------------------------------------------- Kiolesura (Streamlit)
+
+_MANENO = {
+    "sw": {
+        "kichupo": "\U0001F3A7 Studio ya Podcast",
+        "maelezo": ("Tengeneza podcast: weka wazungumzaji na uwachagulie sauti, andika hati, na ukipenda ongeza rekodi zako mwenyewe. "
+                    "Mfumo unaunganisha kila kitu kuwa sauti moja."),
+        "lugha": "Lugha ya podcast", "pumziko": "Pumziko kati ya mazungumzo (sekunde)",
+        "idadi": "Idadi ya wazungumzaji", "mz": "Mzungumzaji {n}", "jina": "Jina", "sauti": "Sauti", "lahaja": "Lahaja",
+        "kasi": "Kasi", "mtindo": "Mtindo", "kike": "kike", "kiume": "kiume",
+        "jina_tupu": "Kila mzungumzaji anahitaji jina la kipekee (bila : au [ ]).",
+        "rekodi_kichwa": "Rekodi zako mwenyewe (hiari)",
+        "rekodi_maelezo": "Rekodi utangulizi, maoni au sehemu zako. Kila rekodi husafishwa kiotomatiki: kimya kinakatwa na sauti inasawazishwa.",
+        "rekodi_input": "Rekodi sasa", "pakia_wav": "Au pakia faili la WAV", "jina_kipande": "Jina la kipande hiki (mf. Utangulizi)",
+        "ongeza_rekodi": "Ongeza kipande", "futa": "Futa", "vipande": "Vipande ulivyorekodi",
+        "imesafishwa": "Imesafishwa: sekunde {a} \u2192 {b}; kimya cha sekunde {k} kimekatwa; sauti imesawazishwa ({g:+.1f} dB).",
+        "onyo_hakuna_rekodi_wazi": "Kipaza sauti cha kurekodi kinahitaji toleo jipya la Streamlit; pakia faili la WAV badala yake.",
+        "hati": "Hati ya podcast",
+        "hati_msaada": ("Kila mstari: Jina: maneno. Ingiza rekodi yako kwa [rekodi: Jina la kipande]. Weka pumziko kwa [pumziko: 1.5]. "
+                        "Mstari wa # ni maelezo ya kupuuzwa."),
+        "mfano": "Weka mfano",
+        "mkaguzi": "Mistari {m} \u00b7 rekodi {r} \u00b7 maneno {w}. Mipya ya kutengenezwa: {n} (maneno {nw}).",
+        "tengeneza": "\U0001F399\uFE0F Tengeneza podcast", "inatengeneza": "Inatengeneza sauti ({i}/{j})...",
+        "imeshindwa": "Mistari hii haikuweza kutengenezwa: {m}. Bonyeza tena kujaribu; mistari iliyofanikiwa haitakatwa salio mara mbili.",
+        "tayari": "Podcast iko tayari: dakika {d}.", "ratiba": "Ratiba ya muda (show notes)",
+        "pakua": "\u2B07\uFE0F Pakua podcast (WAV)", "pakua_ratiba": "\u2B07\uFE0F Pakua ratiba (.txt)",
+        "pakua_malipo": "Kupakua ni kwa watumiaji wanaolipia. Unaweza kusikiliza hapa.",
+        "futa_kashe": "Futa mistari iliyohifadhiwa (itatengenezwa upya)", "hakuna_mistari": "Hati haina mistari ya kusomwa.",
+        "kosa": "kutengeneza podcast",
+    },
+    "en": {
+        "kichupo": "\U0001F3A7 Podcast Studio",
+        "maelezo": ("Make a podcast: set up speakers and pick a voice for each, write a script, and optionally add your own recordings. "
+                    "The system joins everything into one audio file."),
+        "lugha": "Podcast language", "pumziko": "Pause between turns (seconds)",
+        "idadi": "Number of speakers", "mz": "Speaker {n}", "jina": "Name", "sauti": "Voice", "lahaja": "Dialect",
+        "kasi": "Speed", "mtindo": "Style", "kike": "female", "kiume": "male",
+        "jina_tupu": "Each speaker needs a unique name (without : or [ ]).",
+        "rekodi_kichwa": "Your own recordings (optional)",
+        "rekodi_maelezo": "Record an intro, comments or your own parts. Each recording is cleaned automatically: silence is trimmed and the level is balanced.",
+        "rekodi_input": "Record now", "pakia_wav": "Or upload a WAV file", "jina_kipande": "Name of this clip (e.g. Intro)",
+        "ongeza_rekodi": "Add clip", "futa": "Delete", "vipande": "Your recorded clips",
+        "imesafishwa": "Cleaned: {a}s \u2192 {b}s; {k}s of silence trimmed; level balanced ({g:+.1f} dB).",
+        "onyo_hakuna_rekodi_wazi": "Live recording needs a newer Streamlit; upload a WAV file instead.",
+        "hati": "Podcast script",
+        "hati_msaada": ("One line each: Name: words. Insert your recording with [rekodi: Clip name]. Add a pause with [pumziko: 1.5]. "
+                        "Lines starting with # are ignored."),
+        "mfano": "Insert example",
+        "mkaguzi": "Lines {m} \u00b7 recordings {r} \u00b7 words {w}. New to generate: {n} (words {nw}).",
+        "tengeneza": "\U0001F399\uFE0F Make podcast", "inatengeneza": "Generating speech ({i}/{j})...",
+        "imeshindwa": "These lines could not be generated: {m}. Press again to retry; lines that succeeded are not charged twice.",
+        "tayari": "Your podcast is ready: {d} minutes.", "ratiba": "Timeline (show notes)",
+        "pakua": "\u2B07\uFE0F Download podcast (WAV)", "pakua_ratiba": "\u2B07\uFE0F Download timeline (.txt)",
+        "pakua_malipo": "Downloading is for paying users. You can listen here.",
+        "futa_kashe": "Clear saved lines (they will be regenerated)", "hakuna_mistari": "The script has no lines to read.",
+        "kosa": "making the podcast",
+    },
+}
+
+
+def _lugha_ya_ui():
+    try:
+        import i18n
+        return "sw" if str(i18n.current_lang()).lower().startswith("sw") else "en"
+    except Exception:
+        return "sw"
+
+
+def L(k, **kw):
+    m = _MANENO[_lugha_ya_ui()].get(k) or _MANENO["sw"][k]
+    return m.format(**kw) if kw else m
+
+
+def jina_la_kichupo():
+    return L("kichupo")
+
+
+MFANO_WA_HATI = {
+    "sw": "# Kila mstari: Jina: maneno\nMwenyeji: Karibuni sote kwenye kipindi chetu cha leo.\nMgeni: Asante sana kwa kunikaribisha.\n"
+          "[pumziko: 1]\nMwenyeji: Tuanze na swali la kwanza: ulianzaje safari hii?\nMgeni: Nilianza mwaka 2020 na kidogo kidogo mambo yakakua.",
+    "en": "# One line each: Name: words\nMwenyeji: Welcome to today's show.\nMgeni: Thank you for having me.\n"
+          "[pumziko: 1]\nMwenyeji: Let's start with the first question: how did this journey begin?\nMgeni: I started in 2020 and things grew little by little.",
+}
+JINA_ZA_MSINGI = ["Mwenyeji", "Mgeni", "Msimulizi", "Mgeni 2"]
+
+
+def onyesha(ubongo, orodha_ya_lugha, orodha_ya_lahaja, orodha_ya_sauti, orodha_ya_kasi, staili, jinsia,
+            hesabu_maneno, salio_la_bure, ni_premium=False, onyesha_hitilafu=None, ufunguo="pod"):
+    import streamlit as st
+
+    k = lambda x: f"{ufunguo}_{x}"
+    st.caption(L("maelezo"))
+    c1, c2 = st.columns([3, 2])
+    lugha = c1.selectbox(L("lugha"), orodha_ya_lugha, key=k("lugha"))
+    pumziko_msingi = c2.slider(L("pumziko"), 0.2, 1.5, PUMZIKO_MSINGI, 0.1, key=k("pumziko"))
+
+    # ---- Wazungumzaji
+    idadi = st.number_input(L("idadi"), 1, UPEO_WA_WAZUNGUMZAJI, 2, key=k("idadi"))
+    lahaja_orodha = orodha_ya_lahaja(lugha) or []
+    wazungumzaji = {}
+    sauti_za_chaguo = list(orodha_ya_sauti)
+    for i in range(int(idadi)):
+        with st.expander(L("mz", n=i + 1), expanded=(i < 2)):
+            a, b, c, d = st.columns([2, 2, 2, 2])
+            jina = a.text_input(L("jina"), JINA_ZA_MSINGI[i], key=k(f"jina_{i}"), max_chars=30).strip()
+            sauti = b.selectbox(L("sauti"), sauti_za_chaguo, index=i % len(sauti_za_chaguo), key=k(f"sauti_{i}"),
+                                format_func=lambda s: f"{s} ({L('kike') if jinsia.get(s, 'k') == 'k' else L('kiume')})")
+            kasi = c.selectbox(L("kasi"), orodha_ya_kasi, index=min(1, len(orodha_ya_kasi) - 1), key=k(f"kasi_{i}"))
+            staili_jina = d.selectbox(L("mtindo"), list(staili), key=k(f"mtindo_{i}"))
+            lahaja = st.selectbox(L("lahaja"), lahaja_orodha, key=f"{k(f'lahaja_{i}')}_{lugha}") if len(lahaja_orodha) > 1 else None
+            wazungumzaji[jina] = {"sauti": sauti, "kasi": kasi, "lahaja": lahaja, "mtindo": staili.get(staili_jina)}
+            wazungumzaji.setdefault(jina, wazungumzaji[jina])
+    majina_halali = [n for n in wazungumzaji if n and not re.search(r"[\[\]:\uFF1A]", n)]
+    if len(majina_halali) != int(idadi) or len({_kawaida(n) for n in majina_halali}) != int(idadi):
+        st.error(L("jina_tupu"))
+        return None
+
+    # ---- Rekodi za mteja
+    rekodi = st.session_state.setdefault(k("rekodi"), {})
+    st.markdown(f"**{L('rekodi_kichwa')}**")
+    st.caption(L("rekodi_maelezo"))
+    n_rekodi = st.session_state.setdefault(k("rekodi_n"), 0)
+    sauti_ya_kurekodi = None
+    if hasattr(st, "audio_input"):
+        sauti_ya_kurekodi = st.audio_input(L("rekodi_input"), key=k(f"rekodi_input_{n_rekodi}"))
+    else:
+        st.caption(L("onyo_hakuna_rekodi_wazi"))
+    faili = st.file_uploader(L("pakia_wav"), type=["wav"], key=k(f"rekodi_faili_{n_rekodi}"))
+    chanzo = sauti_ya_kurekodi if sauti_ya_kurekodi is not None else faili
+    if chanzo is not None:
+        jina_kipande = st.text_input(L("jina_kipande"), key=k(f"jina_kipande_{n_rekodi}"), max_chars=30)
+        if st.button(L("ongeza_rekodi"), key=k(f"ongeza_{n_rekodi}"), disabled=not jina_kipande.strip()):
+            ripoti, kosa = ongeza_rekodi(rekodi, jina_kipande, chanzo.getvalue())
+            if kosa:
+                st.error(kosa)
+            else:
+                st.session_state[k("rekodi_n")] = n_rekodi + 1       # hubadilisha kitufe cha kurekodi kiwe tupu
+                st.rerun()
+    if rekodi:
+        st.markdown(f"**{L('vipande')}**")
+        for jina_r in list(rekodi):
+            r = rekodi[jina_r]["ripoti"]
+            x, y = st.columns([6, 1])
+            with x:
+                st.write(f"\U0001F399\uFE0F {jina_r}")
+                st.audio(rekodi[jina_r]["wav"], format="audio/wav")
+                st.caption(L("imesafishwa", a=r["urefu_asili"], b=r.get("urefu_mpya", 0), k=r["kimya_kilichokatwa"], g=r["nyongeza_db"]))
+                for o in r["onyo"]:
+                    if o in MAELEZO_YA_ONYO:
+                        st.warning(MAELEZO_YA_ONYO[o])
+            if y.button(L("futa"), key=k(f"futa_{jina_r}")):
+                del rekodi[jina_r]
+                st.rerun()
+
+    # ---- Hati
+    st.markdown(f"**{L('hati')}**")
+    st.caption(L("hati_msaada"))
+    if st.button(L("mfano"), key=k("mfano")):
+        st.session_state[k("hati")] = MFANO_WA_HATI[_lugha_ya_ui()]
+    hati = st.text_area(L("hati"), height=260, key=k("hati"), label_visibility="collapsed")
+    vitu, makosa = changanua_hati(hati, list(wazungumzaji), list(rekodi))
+    for m in makosa:
+        st.error(m)
+    kashe = st.session_state.setdefault(k("kashe"), {})
+    hotuba = [v for v in vitu if v["aina"] == "hotuba"]
+    if not (vitu and not makosa):
+        return None
+    if not hotuba and not any(v["aina"] == "rekodi" for v in vitu):
+        st.info(L("hakuna_mistari"))
+        return None
+    kazi = kazi_zinazohitajika(vitu, wazungumzaji, lugha, kashe)
+    maneno_mapya = sum(hesabu_maneno(x["maandishi"]) for x in kazi)
+    st.caption(L("mkaguzi", m=len(hotuba), r=sum(1 for v in vitu if v["aina"] == "rekodi"),
+                 w=sum(hesabu_maneno(v["maandishi"]) for v in hotuba), n=len(kazi), nw=maneno_mapya))
+
+    if st.button(L("tengeneza"), key=k("btn"), type="primary"):
+        if kazi and not salio_la_bure.ruhusu(maneno_mapya):
+            return None
+        shindwa = []
+        try:
+            try:
+                from muhtasari import _endesha_sambamba
+            except Exception:
+                _endesha_sambamba = lambda f, v, wafanyakazi=1: [f(x) for x in v]
+            with st.spinner(L("inatengeneza", i=len(kazi), j=len(kazi))):
+                def piga(x):
+                    mz = wazungumzaji[x["mzungumzaji"]]
+                    try:
+                        return ubongo.zindua_jifunze_lugha_audio(x["maandishi"], lugha, lahaja=mz["lahaja"], sauti=mz["sauti"],
+                                                                  kasi=mz["kasi"], mtindo=mz["mtindo"])
+                    except Exception as e:
+                        print(f"[studio_ya_podcast] {type(e).__name__}: {str(e)[:100]}")
+                        return None
+                for x, wav in zip(kazi, _endesha_sambamba(piga, kazi, wafanyakazi=3) if kazi else []):
+                    if wav:
+                        kashe[x["funguo"]] = wav
+                        salio_la_bure.ongeza(hesabu_maneno(x["maandishi"]))
+                    else:
+                        shindwa.append(f"{x['mzungumzaji']}: {x['maandishi'][:40]}")
+            if shindwa:
+                st.session_state.pop(k("matokeo"), None)
+                st.warning(L("imeshindwa", m="; ".join(shindwa[:5])))
+            else:
+                st.session_state[k("matokeo")] = jenga_podcast(vitu, wazungumzaji, lugha, kashe, rekodi, pumziko_msingi)
+        except Exception as e:
+            if onyesha_hitilafu:
+                onyesha_hitilafu(L("kosa"), e)
+
+    r = st.session_state.get(k("matokeo"))
+    if r:
+        st.success(L("tayari", d=f"{r['muda'] / 60:.1f}"))
+        st.audio(r["wav"], format="audio/wav")
+        with st.expander(L("ratiba")):
+            st.text(r["maandishi_ya_ratiba"])
+        if PAKUA_KWA_WOTE or ni_premium:
+            st.download_button(L("pakua"), r["wav"], file_name="podcast.wav", mime="audio/wav", key=k("pakua"))
+            st.download_button(L("pakua_ratiba"), r["maandishi_ya_ratiba"], file_name="podcast_ratiba.txt", mime="text/plain", key=k("pakua_ratiba"))
+        else:
+            st.caption(L("pakua_malipo"))
+    if kashe and st.button(L("futa_kashe"), key=k("futa_kashe")):
+        kashe.clear()
+        st.session_state.pop(k("matokeo"), None)
+        st.rerun()
+    return r["wav"] if r else Nonesauti
