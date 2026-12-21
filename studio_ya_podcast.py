@@ -297,6 +297,26 @@ def _gawa_marefu(t, kikomo=UPEO_WA_HERUFI_KWA_MSTARI):
     return sehemu + [t]
 
 
+def _ni_kosa_la_tahajia(a, b):
+    """Kweli kama majina yanakaribiana. 'Mgeni 1' na 'Mgeni 3' ni watu wawili tofauti, si kosa la tahajia."""
+    a, b = _kawaida(a), _kawaida(b)
+    return re.findall(r"\d+", a) == re.findall(r"\d+", b) and difflib.SequenceMatcher(None, a, b).ratio() >= 0.75
+
+
+def gundua_wazungumzaji(maandishi):
+    """Majina yaliyotumika kama 'Jina:' kwenye matini, kwa mpangilio, na idadi ya mistari ya kila mmoja."""
+    matokeo, majina = {}, {}
+    neno = r"[A-Z\u00C0-\u00DE][\w'\u2019\-]*"
+    lebo = re.compile(rf"(?:^|(?<=[.!?\u2026\"\u201d]))[ \t]*({neno}(?:[ \t]+(?:{neno}|\d+|wa|bin|binti)){{0,2}})"
+                      r"[ \t]*(?:\([^)\n]*\)[ \t]*)?[:\uFF1A]", re.MULTILINE)
+    for m in lebo.finditer(maandishi or ""):
+        jina = " ".join(m.group(1).split())
+        if len(jina) <= 30:
+            jina = majina.setdefault(_kawaida(jina), jina)
+            matokeo[jina] = matokeo.get(jina, 0) + 1
+    return matokeo
+
+
 def panga_hati(maandishi, wazungumzaji):
     """Hupanga maandishi kuwa 'Jina: maneno' bila kubadilisha maneno yenyewe (haitumii AI wala salio)."""
     majina = {_kawaida(n): n for n in wazungumzaji}
@@ -315,9 +335,9 @@ def panga_hati(maandishi, wazungumzaji):
             return majina[_kawaida(m.group(1))], m.group(2)
         m = _MSTARI_WA_MZUNGUMZAJI.match(s)
         if m:
-            karibu = difflib.get_close_matches(_kawaida(m.group(1)), list(majina), n=1, cutoff=0.75)
+            karibu = [n for n in orodha if _ni_kosa_la_tahajia(m.group(1), n)]
             if karibu:
-                return majina[karibu[0]], m.group(2)
+                return karibu[0], m.group(2)
         return None, s
 
     mistari = [x.strip() for x in t.split("\n")]
@@ -567,6 +587,12 @@ _MANENO = {
         "inachambua": "Inachambua hisia za kila sentensi...", "uchambuzi": "Uchambuzi wa hisia na ujumbe",
         "sentensi": "Sentensi", "ujumbe": "Ujumbe",
         "uchambuzi_umeshindwa": "Baadhi ya sentensi hazikuchambuliwa. Bonyeza 'Kagua maandishi' tena.",
+        "nimeona": "Kwenye matini nimeona wazungumzaji {n}: {w}.",
+        "wapya": "Hawa hawajaandaliwa. Chagua walio wazungumzaji kweli:", "waongeze": "Waongeze",
+        "si_majina": "Hakuna kati yao aliye mzungumzaji",
+        "wengi": "Wazungumzaji wamezidi: mwisho ni mwenyeji na wageni 5.",
+        "thibitisha": "Je, idadi na majina haya ni sahihi?", "ni_sahihi": "Ndiyo, ni sahihi",
+        "kimya_w": "Hawana maneno kwenye matini: {w}. Ongeza maneno yao au punguza idadi ya wageni.",
         "kagua": "\U0001F50D Kagua maandishi", "andika_kwanza": "Andika maneno yako kwanza, kisha bonyeza 'Kagua maandishi'.",
         "kagua_tena": "Bonyeza 'Kagua maandishi' ili mfumo uyakague.",
         "hayako_sawa": "Maandishi yako hayajakaa sawa kwa ajili ya podcast. Je, nikupangie?", "panga": "Ndiyo, nipangie",
@@ -611,6 +637,12 @@ _MANENO = {
         "inachambua": "Analysing the emotion of each sentence...", "uchambuzi": "Emotion and message analysis",
         "sentensi": "Sentence", "ujumbe": "Message",
         "uchambuzi_umeshindwa": "Some sentences were not analysed. Press 'Check text' again.",
+        "nimeona": "I found {n} speakers in the text: {w}.",
+        "wapya": "These are not set up yet. Select the ones who really are speakers:", "waongeze": "Add them",
+        "si_majina": "None of them is a speaker",
+        "wengi": "Too many speakers: the limit is a host and 5 guests.",
+        "thibitisha": "Are this number and these names correct?", "ni_sahihi": "Yes, correct",
+        "kimya_w": "No words in the text for: {w}. Add their words or reduce the number of guests.",
         "kagua": "\U0001F50D Check text", "andika_kwanza": "Type your words first, then press 'Check text'.",
         "kagua_tena": "Press 'Check text' so the system can check it.",
         "hayako_sawa": "Your text is not arranged correctly for a podcast. Shall I arrange it?", "panga": "Yes, arrange it",
@@ -664,7 +696,8 @@ def onyesha(ubongo, orodha_ya_lugha, orodha_ya_lahaja, orodha_ya_sauti, orodha_y
     pumziko_msingi = c2.slider(L("pumziko"), 0.2, 1.5, PUMZIKO_MSINGI, 0.1, key=k("pumziko"))
 
     # ---- Wazungumzaji
-    wageni = st.number_input(L("idadi"), 1, UPEO_WA_WAGENI, 1, key=k("wageni"))
+    st.session_state.setdefault(k("wageni"), 1)
+    wageni = st.number_input(L("idadi"), 1, UPEO_WA_WAGENI, key=k("wageni"))
     idadi = int(wageni) + 1                                   # pamoja na mwenyeji
     lahaja_orodha = orodha_ya_lahaja(lugha) or []
     wazungumzaji = {}
@@ -679,7 +712,8 @@ def onyesha(ubongo, orodha_ya_lugha, orodha_ya_lahaja, orodha_ya_sauti, orodha_y
                                       format_func=lambda f: data[f][n_ui])
 
             a, b, c, d = st.columns(4)
-            jina = a.text_input(L("jina"), JINA_ZA_MSINGI[i], key=k(f"jina_{i}"), max_chars=30).strip()
+            st.session_state.setdefault(k(f"jina_{i}"), JINA_ZA_MSINGI[i])
+            jina = a.text_input(L("jina"), key=k(f"jina_{i}"), max_chars=30).strip()
             g = chagua(b, L("jinsia"), JINSIA, "jinsia")
             umri = chagua(c, L("umri"), UMRI, "umri")
             nafasi = chagua(d, L("nafasi"), NAFASI, "nafasi")
@@ -794,7 +828,54 @@ def onyesha(ubongo, orodha_ya_lugha, orodha_ya_lahaja, orodha_ya_sauti, orodha_y
         st.button(L("rudisha"), key=k("rudisha"), on_click=rudisha)
 
     bonyeza, kazi, vitu, maneno_mapya = False, [], [], 0
-    if imezuiwa:
+
+    def waongeze(wapya, waliopo_kwenye_matini):
+        majina = [st.session_state[k(f"jina_{i}")].strip() for i in range(idadi)]
+        # kwanza tumia nafasi zenye majina ya msingi ambayo hayamo kwenye matini, kisha ongeza wageni
+        nafasi = [i for i, n in enumerate(majina)
+                  if n == JINA_ZA_MSINGI[i] and _kawaida(n) not in waliopo_kwenye_matini]
+        nafasi += list(range(idadi, UPEO_WA_WAZUNGUMZAJI))
+        if len(wapya) > len(nafasi):
+            st.session_state[k("wamezidi")] = True
+            return
+        for jina_jipya, i in zip(wapya, nafasi):
+            st.session_state[k(f"jina_{i}")] = jina_jipya
+            st.session_state[k("wageni")] = max(st.session_state[k("wageni")], i)
+
+    wasubiri = False
+    if not imezuiwa and st.session_state.get(k("imekaguliwa")) == sasa:
+        waliotajwa = gundua_wazungumzaji(hati)
+        puuza = st.session_state.setdefault(k("si_majina"), set())
+        wapya, wenye_maneno = [], set()
+        for jina_t in waliotajwa:
+            sawa = [n for n in wazungumzaji if _kawaida(n) == _kawaida(jina_t)] or [
+                n for n in wazungumzaji if _ni_kosa_la_tahajia(n, jina_t)]
+            if sawa:
+                wenye_maneno.add(sawa[0])
+            elif _kawaida(jina_t) not in puuza:
+                wapya.append(jina_t)
+        if waliotajwa and hati.strip():
+            st.info(L("nimeona", n=len(waliotajwa), w=", ".join(f"{n} ({c})" for n, c in waliotajwa.items())))
+        if st.session_state.pop(k("wamezidi"), False):
+            st.error(L("wengi"))
+        if wapya:
+            wasubiri = True
+            chaguliwa = st.multiselect(L("wapya"), wapya, default=wapya, key=k("wapya_" + "|".join(wapya)))
+            if chaguliwa:
+                st.button(L("waongeze"), key=k("waongeze"), on_click=waongeze,
+                          args=(chaguliwa, {_kawaida(n) for n in waliotajwa}))
+            else:
+                st.button(L("si_majina"), key=k("puuza"), on_click=lambda: puuza.update(map(_kawaida, wapya)))
+        elif waliotajwa:
+            wanyamavu = [n for n in wazungumzaji if n not in wenye_maneno]
+            if wanyamavu:
+                st.warning(L("kimya_w", w=", ".join(wanyamavu)))
+            if st.session_state.get(k("wathibitishwa")) != sasa:
+                wasubiri = True
+                st.write(L("thibitisha"))
+                st.button(L("ni_sahihi"), key=k("ni_sahihi"),
+                          on_click=lambda: st.session_state.update({k("wathibitishwa"): sasa}))
+    if imezuiwa or wasubiri:
         pass
     elif not hati.strip():
         st.caption(L("andika_kwanza"))
