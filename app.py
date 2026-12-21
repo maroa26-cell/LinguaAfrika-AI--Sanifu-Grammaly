@@ -1,4 +1,3 @@
-
 import streamlit as str_platform
 import os
 import time
@@ -31,6 +30,7 @@ import skin_appearance
 import kanuni_za_jamii
 import maandishi_kuwa_sauti
 import marekebisho_ya_ukaguzi
+import studio_ya_podcast
 import marekebisho_ya_mtumiaji_ui
 import tafsiri_hati
 import ukaguzi_wa_pili
@@ -39,7 +39,8 @@ import voice_tutor
 import youtube_imla
 import i18n
 from i18n import language_selector, ensure_ready, tr
-from cerebral_cortex import CerebralCortex, orodha_ya_lahaja, SAUTI_ZA_GEMINI, KASI_ZA_SAUTI, KIKOMO_CHA_HERUFI_ZA_SAUTI
+from cerebral_cortex import (CerebralCortex, orodha_ya_lahaja, SAUTI_ZA_GEMINI, KASI_ZA_SAUTI, KIKOMO_CHA_HERUFI_ZA_SAUTI,
+                             JINSIA_YA_SAUTI_ZA_GEMINI)
 
 muda_mwanzo = time.time()
 self_healing_status = "\U0001F7E2 autonomous shield: active & healthy"
@@ -1222,8 +1223,9 @@ elif "sauti" in chaguo_menyu:
     str_platform.markdown(
         f"<h3 style='color: #D97706;'>{html.escape(tr('title_sauti'))}</h3>",
         unsafe_allow_html=True)
-    t_imla, t_youtube, t_tts, t_jifunze = str_platform.tabs([
-        tr("tab_imla"), tr("tab_youtube"), maandishi_kuwa_sauti.jina_la_kichupo(), tr("tab_learn")])
+    t_imla, t_youtube, t_tts, t_pod, t_jifunze = str_platform.tabs([
+        tr("tab_imla"), tr("tab_youtube"), maandishi_kuwa_sauti.jina_la_kichupo(),
+        studio_ya_podcast.jina_la_kichupo(), tr("tab_learn")])
 
     with t_imla:
         _lugha_imla_tab = str_platform.selectbox(tr("audio_language"),
@@ -1336,6 +1338,13 @@ elif "sauti" in chaguo_menyu:
             ubongo, list(MISIMBO_YA_IMLA.keys()), orodha_ya_lahaja, SAUTI_ZA_GEMINI, list(KASI_ZA_SAUTI.keys()),
             KIKOMO_CHA_HERUFI_ZA_SAUTI, hesabu_maneno, salio_la_bure, ni_premium, onyesha_hitilafu)
 
+    with t_pod:
+        # --- Studio ya Podcast: wazungumzaji wengi (kila mmoja na sauti yake) + rekodi za mteja ---
+        studio_ya_podcast.onyesha(
+            ubongo, list(MISIMBO_YA_IMLA.keys()), orodha_ya_lahaja, SAUTI_ZA_GEMINI, list(KASI_ZA_SAUTI.keys()),
+            maandishi_kuwa_sauti.STAILI, JINSIA_YA_SAUTI_ZA_GEMINI, hesabu_maneno, salio_la_bure, ni_premium,
+            onyesha_hitilafu)
+
     with t_jifunze:
         # --- Mwalimu wa Sauti (mazungumzo ya kuongea): inatumia injini za CerebralCortex na salio la maneno ---
         def _tutor_speak(text, lugha, sauti, kasi):
@@ -1381,23 +1390,23 @@ elif "sauti" in chaguo_menyu:
             maandishi_sauti = str_platform.text_area(
                 tr("tts_input"),
                 value="Karibu kwenye chombo cha Ourworthlinks Business.",
-                key="tts_zamani_input_box", max_chars=MAX_CHARS)
+                key="tts_input_box", max_chars=MAX_CHARS)
             lugha_tutorial = str_platform.selectbox(
                 tr("tts_language"),
                 ["Kiswahili", "Kiingereza", "Kifaransa", "Kiarabu", "Kireno", "Kichina"],
-                key="tts_zamani_lang_select")
+                key="tts_lang_select")
             _lh_tts = orodha_ya_lahaja(lugha_tutorial)
             tc1, tc2, tc3 = str_platform.columns(3)
             with tc1:
                 lahaja_tts = (str_platform.selectbox(tr("dialect_short"), _lh_tts,
-                                                    key=f"tts_zamani_lahaja_{lugha_tutorial}")
+                                                    key=f"tts_lahaja_{lugha_tutorial}")
                               if len(_lh_tts) > 1 else None)
             with tc2:
-                sauti_tts = str_platform.selectbox(tr("voice_label"), SAUTI_ZA_GEMINI, key="tts_zamani_sauti_select")
+                sauti_tts = str_platform.selectbox(tr("voice_label"), SAUTI_ZA_GEMINI, key="tts_sauti_select")
             with tc3:
                 kasi_tts = str_platform.selectbox(tr("speed_label"), list(KASI_ZA_SAUTI.keys()),
-                                                  key="tts_zamani_kasi_select")
-            if str_platform.button(tr("gen_btn"), key="zalisha_tts_btn_zamani"):
+                                                  key="tts_kasi_select")
+            if str_platform.button(tr("gen_btn"), key="zalisha_tts_btn"):
                 with str_platform.spinner(tr("generating_audio")):
                     try:
                         audio_bytes = ubongo.zindua_jifunze_lugha_audio(
