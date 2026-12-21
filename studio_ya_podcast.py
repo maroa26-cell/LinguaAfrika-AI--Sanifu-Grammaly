@@ -32,6 +32,7 @@ UPEO_WA_HERUFI_JUMLA = 12000
 PUMZIKO_MSINGI = 0.5
 LENGO_RMS_DB = -20.0
 KILELE_JUU = 0.97
+SAKAFU_YA_KIMYA_DB = -62.0         # chini ya hapa ni kimya halisi; juu yake ni sauti ndogo (inaonywa, haikataliwi)
 PAKUA_KWA_WOTE = False             # false = wanaolipia pekee wanapakua; wa bure wanasikiliza tu
 
 
@@ -123,7 +124,7 @@ def _sawazisha(a, rate, lengo_db=LENGO_RMS_DB, upeo_wa_nyongeza_db=24.0):
     """Hurekebisha sauti ifikie kiwango cha RMS cha lengo (kwa sehemu zenye sauti tu), bila kuvuka KILELE_JUU."""
     fr, _ = _fremu_rms(a, rate)
     juu = float(np.percentile(fr, 95)) if fr.size else 0.0
-    kizingiti = max(10 ** (-50 / 20), juu * 10 ** (-35 / 20))
+    kizingiti = max(10 ** (SAKAFU_YA_KIMYA_DB / 20), juu * 10 ** (-35 / 20))
     hai = fr[fr > kizingiti]
     rms_hai = float(np.sqrt(np.mean(hai ** 2))) if hai.size else _rms(a)
     if rms_hai <= 1e-6:
@@ -157,7 +158,7 @@ def safisha_rekodi(a, rate, lengo_db=LENGO_RMS_DB):
     a = a - _wastani_unaosogea(a, max(3, int(rate / 80)))              # chujio cha juu (~80 Hz): ondoa mngurumo wa chini
     r["kilele_db"] = round(_db(np.max(np.abs(a))), 1)
     fr, n = _fremu_rms(a, rate)
-    kizingiti = max(10 ** (-50 / 20), float(np.percentile(fr, 95)) * 10 ** (-35 / 20))
+    kizingiti = max(10 ** (SAKAFU_YA_KIMYA_DB / 20), float(np.percentile(fr, 95)) * 10 ** (-35 / 20))
     hai = np.where(fr > kizingiti)[0]
     if hai.size == 0:
         r["onyo"].append("kimya")
@@ -574,4 +575,4 @@ def onyesha(ubongo, orodha_ya_lugha, orodha_ya_lahaja, orodha_ya_sauti, orodha_y
         kashe.clear()
         st.session_state.pop(k("matokeo"), None)
         st.rerun()
-    return r["wav"] if r else Nonesauti
+    return r["wav"] if r else None
