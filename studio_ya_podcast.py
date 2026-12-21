@@ -33,6 +33,7 @@ PUMZIKO_MSINGI = 0.5
 LENGO_RMS_DB = -20.0
 KILELE_JUU = 0.97
 SAKAFU_YA_KIMYA_DB = -62.0         # chini ya hapa ni kimya halisi; juu yake ni sauti ndogo (inaonywa, haikataliwi)
+SALIO_LA_BURE_JUMLA = 600          # lazima ilingane na salio la bure kwenye app.py
 PAKUA_KWA_WOTE = False             # false = wanaolipia pekee wanapakua; wa bure wanasikiliza tu
 
 
@@ -264,6 +265,70 @@ def changanua_hati(maandishi, wazungumzaji, rekodi=()):
     return vitu, makosa
 
 
+def _gawa_marefu(t, kikomo=UPEO_WA_HERUFI_KWA_MSTARI):
+    """Hugawa maneno marefu mwishoni mwa sentensi (au kati ya maneno) bila kuyabadilisha."""
+    sehemu = []
+    while len(t) > kikomo:
+        kipande = t[:kikomo]
+        mwisho = [m.end() for m in re.finditer(r"[.!?\u2026](?=\s)", kipande)]
+        n = mwisho[-1] if mwisho else (kipande.rfind(" ") if " " in kipande else kikomo)
+        sehemu.append(t[:n].strip())
+        t = t[n:].strip()
+    return sehemu + [t]
+
+
+def panga_hati(maandishi, wazungumzaji):
+    """Hupanga maandishi kuwa 'Jina: maneno' bila kubadilisha maneno yenyewe (haitumii AI wala salio)."""
+    majina = {_kawaida(n): n for n in wazungumzaji}
+    orodha = list(majina.values())
+    t = (maandishi or "").strip()
+    t = re.sub(r"[ \t]*(\[\s*(?:pumziko|rekodi|sauti|clip)\b[^\]\n]*\])[ \t]*", r"\n\1\n", t, flags=re.IGNORECASE)
+    chaguo = "|".join(re.escape(n) for n in sorted(orodha, key=len, reverse=True))
+    t = re.sub(rf"(?<=[.!?\u2026\"\u201d])[ \t]+(?=(?:{chaguo})\s*[:\uFF1A])", "\n", t, flags=re.IGNORECASE)
+
+    def tambua(s):
+        m = re.match(rf"^({chaguo})\s*(?:[:\uFF1A]|[-\u2013\u2014]\s)\s*(.*)$", s, re.IGNORECASE)
+        if m:
+            return majina[_kawaida(m.group(1))], m.group(2)
+        m = _MSTARI_WA_MZUNGUMZAJI.match(s)
+        if m:
+            karibu = difflib.get_close_matches(_kawaida(m.group(1)), list(majina), n=1, cutoff=0.75)
+            if karibu:
+                return majina[karibu[0]], m.group(2)
+        return None, s
+
+    mistari = [x.strip() for x in t.split("\n")]
+    ina_majina = any(tambua(x)[0] for x in mistari)
+    ina_aya = any(not x for x in mistari)
+    vitu, sasa, aya_mpya, zamu = [], None, True, 0   # vitu: [jina au None, maneno]
+    for s in mistari:
+        if not s:
+            aya_mpya = True
+            continue
+        if s.startswith("#") or _PUMZIKO.match(s) or _REKODI.match(s):
+            vitu.append([None, s])
+            aya_mpya = True
+            continue
+        jina, maneno = tambua(s)
+        if jina is None:
+            if not ina_majina and (aya_mpya or not ina_aya):
+                jina = orodha[zamu % len(orodha)]        # hakuna majina: wazungumzaji wanapokezana kwa aya
+                zamu += 1
+            else:
+                jina = sasa or orodha[0]
+        sasa, aya_mpya = jina, False
+        if not maneno.strip():
+            continue
+        if vitu and vitu[-1][0] == jina:
+            vitu[-1][1] += " " + maneno.strip()
+        else:
+            vitu.append([jina, maneno.strip()])
+    matokeo = []
+    for jina, maneno in vitu:
+        matokeo += [maneno] if jina is None else [f"{jina}: {p}" for p in _gawa_marefu(maneno)]
+    return "\n".join(matokeo)
+
+
 def funguo_la_mstari(lugha, maandishi, mz):
     """Kitambulisho cha mstari + sauti yake: mabadiliko yoyote yakifanyika, mstari hutengenezwa upya; vinginevyo kashe."""
     kamba = "|".join([str(lugha), maandishi, str(mz["sauti"]), str(mz.get("lahaja") or ""), str(mz["kasi"]), str(mz.get("mtindo") or "")])
@@ -370,9 +435,18 @@ _MANENO = {
         "imesafishwa": "Imesafishwa: sekunde {a} \u2192 {b}; kimya cha sekunde {k} kimekatwa; sauti imesawazishwa ({g:+.1f} dB).",
         "onyo_hakuna_rekodi_wazi": "Kipaza sauti cha kurekodi kinahitaji toleo jipya la Streamlit; pakia faili la WAV badala yake.",
         "hati": "Hati ya podcast",
-        "hati_msaada": ("Kila mstari: Jina: maneno. Ingiza rekodi yako kwa [rekodi: Jina la kipande]. Weka pumziko kwa [pumziko: 1.5]. "
-                        "Mstari wa # ni maelezo ya kupuuzwa."),
-        "mfano": "Weka mfano",
+        "hati_msaada": ("Andika au bandika maneno yako, kisha bonyeza 'Kagua maandishi'. Mfumo utaangalia kama yamekaa sawa. "
+                        "Muundo: Jina: maneno."),
+        "kagua": "\U0001F50D Kagua maandishi", "andika_kwanza": "Andika maneno yako kwanza, kisha bonyeza 'Kagua maandishi'.",
+        "kagua_tena": "Bonyeza 'Kagua maandishi' ili mfumo uyakague.",
+        "hayako_sawa": "Maandishi yako hayajakaa sawa kwa ajili ya podcast. Je, nikupangie?", "panga": "Ndiyo, nipangie",
+        "rekebisha": "Rekebisha makosa yaliyoonyeshwa hapo juu, kisha kagua tena.",
+        "yamepangwa": "Nimeyapanga bila kubadilisha maneno yako. Hakikisha kila mzungumzaji amepewa sehemu sahihi.",
+        "rudisha": "Rudisha maandishi yangu ya awali",
+        "yako_tayari": "\u2705 Maandishi yako yako tayari kwa ajili ya kutengeneza podcast. Je, unakubali?", "kubali": "Ndiyo, nakubali",
+        "ndefu": ("Maneno yamezidi. Una mistari {m} (kikomo {km}) na herufi {h} (kikomo {kh}), maneno {w}. "
+                  "Punguza maneno au gawa podcast sehemu mbili."),
+        "salio_dogo": "Maneno yamezidi salio lako: yanahitajika maneno {n}, umebakiwa na {b}. Punguza maneno au ongeza salio.",
         "mkaguzi": "Mistari {m} \u00b7 rekodi {r} \u00b7 maneno {w}. Mipya ya kutengenezwa: {n} (maneno {nw}).",
         "tengeneza": "\U0001F399\uFE0F Tengeneza podcast", "inatengeneza": "Inatengeneza sauti ({i}/{j})...",
         "imeshindwa": "Mistari hii haikuweza kutengenezwa: {m}. Bonyeza tena kujaribu; mistari iliyofanikiwa haitakatwa salio mara mbili.",
@@ -397,9 +471,17 @@ _MANENO = {
         "imesafishwa": "Cleaned: {a}s \u2192 {b}s; {k}s of silence trimmed; level balanced ({g:+.1f} dB).",
         "onyo_hakuna_rekodi_wazi": "Live recording needs a newer Streamlit; upload a WAV file instead.",
         "hati": "Podcast script",
-        "hati_msaada": ("One line each: Name: words. Insert your recording with [rekodi: Clip name]. Add a pause with [pumziko: 1.5]. "
-                        "Lines starting with # are ignored."),
-        "mfano": "Insert example",
+        "hati_msaada": "Type or paste your words, then press 'Check text'. Format: Name: words.",
+        "kagua": "\U0001F50D Check text", "andika_kwanza": "Type your words first, then press 'Check text'.",
+        "kagua_tena": "Press 'Check text' so the system can check it.",
+        "hayako_sawa": "Your text is not arranged correctly for a podcast. Shall I arrange it?", "panga": "Yes, arrange it",
+        "rekebisha": "Fix the problems shown above, then check again.",
+        "yamepangwa": "Arranged without changing your words. Check that each speaker has the right part.",
+        "rudisha": "Restore my original text",
+        "yako_tayari": "\u2705 Your text is ready to be made into a podcast. Do you agree?", "kubali": "Yes, I agree",
+        "ndefu": ("Too much text. You have {m} lines (limit {km}) and {h} characters (limit {kh}), {w} words. "
+                  "Shorten it or split the podcast in two."),
+        "salio_dogo": "Your text exceeds your balance: {n} words needed, {b} left. Shorten it or top up.",
         "mkaguzi": "Lines {m} \u00b7 recordings {r} \u00b7 words {w}. New to generate: {n} (words {nw}).",
         "tengeneza": "\U0001F399\uFE0F Make podcast", "inatengeneza": "Generating speech ({i}/{j})...",
         "imeshindwa": "These lines could not be generated: {m}. Press again to retry; lines that succeeded are not charged twice.",
@@ -429,12 +511,6 @@ def jina_la_kichupo():
     return L("kichupo")
 
 
-MFANO_WA_HATI = {
-    "sw": "# Kila mstari: Jina: maneno\nMwenyeji: Karibuni sote kwenye kipindi chetu cha leo.\nMgeni: Asante sana kwa kunikaribisha.\n"
-          "[pumziko: 1]\nMwenyeji: Tuanze na swali la kwanza: ulianzaje safari hii?\nMgeni: Nilianza mwaka 2020 na kidogo kidogo mambo yakakua.",
-    "en": "# One line each: Name: words\nMwenyeji: Welcome to today's show.\nMgeni: Thank you for having me.\n"
-          "[pumziko: 1]\nMwenyeji: Let's start with the first question: how did this journey begin?\nMgeni: I started in 2020 and things grew little by little.",
-}
 JINA_ZA_MSINGI = ["Mwenyeji", "Mgeni", "Msimulizi", "Mgeni 2"]
 
 
@@ -506,28 +582,76 @@ def onyesha(ubongo, orodha_ya_lugha, orodha_ya_lahaja, orodha_ya_sauti, orodha_y
                 del rekodi[jina_r]
                 st.rerun()
 
-    # ---- Hati
+    # ---- Hati: andika -> kagua -> (panga) -> kubali -> tengeneza
     st.markdown(f"**{L('hati')}**")
     st.caption(L("hati_msaada"))
-    if st.button(L("mfano"), key=k("mfano")):
-        st.session_state[k("hati")] = MFANO_WA_HATI[_lugha_ya_ui()]
     hati = st.text_area(L("hati"), height=260, key=k("hati"), label_visibility="collapsed")
-    vitu, makosa = changanua_hati(hati, list(wazungumzaji), list(rekodi))
-    for m in makosa:
-        st.error(m)
-    kashe = st.session_state.setdefault(k("kashe"), {})
-    hotuba = [v for v in vitu if v["aina"] == "hotuba"]
-    if not (vitu and not makosa):
-        return None
-    if not hotuba and not any(v["aina"] == "rekodi" for v in vitu):
-        st.info(L("hakuna_mistari"))
-        return None
-    kazi = kazi_zinazohitajika(vitu, wazungumzaji, lugha, kashe)
-    maneno_mapya = sum(hesabu_maneno(x["maandishi"]) for x in kazi)
-    st.caption(L("mkaguzi", m=len(hotuba), r=sum(1 for v in vitu if v["aina"] == "rekodi"),
-                 w=sum(hesabu_maneno(v["maandishi"]) for v in hotuba), n=len(kazi), nw=maneno_mapya))
 
-    if st.button(L("tengeneza"), key=k("btn"), type="primary"):
+    def alama(maandishi):
+        return "\x00".join([maandishi.strip(), *wazungumzaji, "|", *rekodi])
+
+    def panga_sasa():
+        asili = st.session_state[k("hati")]
+        mpya = panga_hati(asili, list(wazungumzaji))
+        st.session_state[k("hati")] = mpya
+        st.session_state[k("asili")] = (asili, mpya)
+        st.session_state[k("imekaguliwa")] = alama(mpya)
+
+    def rudisha():
+        st.session_state[k("hati")] = st.session_state.pop(k("asili"))[0]
+
+    kashe = st.session_state.setdefault(k("kashe"), {})
+    sasa = alama(hati)
+    if st.button(L("kagua"), key=k("kagua")):
+        st.session_state[k("imekaguliwa")] = sasa
+
+    asili = st.session_state.get(k("asili"))
+    if asili and asili[1] == hati:
+        st.info(L("yamepangwa"))
+        st.button(L("rudisha"), key=k("rudisha"), on_click=rudisha)
+
+    bonyeza, kazi, vitu, maneno_mapya = False, [], [], 0
+    if not hati.strip():
+        st.caption(L("andika_kwanza"))
+    elif st.session_state.get(k("imekaguliwa")) != sasa:
+        st.caption(L("kagua_tena"))
+    else:
+        vitu, makosa = changanua_hati(hati, list(wazungumzaji), list(rekodi))
+        hotuba = [v for v in vitu if v["aina"] == "hotuba"]
+        herufi = sum(len(v["maandishi"]) for v in hotuba)
+        imezidi = len(hotuba) > UPEO_WA_MISTARI or herufi > UPEO_WA_HERUFI_JUMLA
+        # makosa ya urefu wa jumla yanaelezwa na ujumbe mmoja wa "maneno yamezidi"
+        makosa = [m for m in makosa if not m.startswith(("Hati ni ndefu", "Mistari ya mazungumzo ni"))]
+        if imezidi:
+            st.error(L("ndefu", m=len(hotuba), km=UPEO_WA_MISTARI, h=herufi, kh=UPEO_WA_HERUFI_JUMLA,
+                       w=sum(hesabu_maneno(v["maandishi"]) for v in hotuba)))
+        if makosa:
+            for m in makosa:
+                st.error(m)
+            if panga_hati(hati, list(wazungumzaji)) != hati.strip():
+                st.warning(L("hayako_sawa"))
+                st.button(L("panga"), key=k("panga"), on_click=panga_sasa)
+            else:
+                st.warning(L("rekebisha"))
+        elif not imezidi:
+            if not hotuba and not any(v["aina"] == "rekodi" for v in vitu):
+                st.info(L("hakuna_mistari"))
+            else:
+                kazi = kazi_zinazohitajika(vitu, wazungumzaji, lugha, kashe)
+                maneno_mapya = sum(hesabu_maneno(x["maandishi"]) for x in kazi)
+                st.caption(L("mkaguzi", m=len(hotuba), r=sum(1 for v in vitu if v["aina"] == "rekodi"),
+                             w=sum(hesabu_maneno(v["maandishi"]) for v in hotuba), n=len(kazi), nw=maneno_mapya))
+                baki = max(0, SALIO_LA_BURE_JUMLA - st.session_state.get("freemium_words_used", 0))
+                if not ni_premium and maneno_mapya > baki:
+                    st.error(L("salio_dogo", n=maneno_mapya, b=baki))
+                elif st.session_state.get(k("imekubaliwa")) != sasa:
+                    st.success(L("yako_tayari"))
+                    st.button(L("kubali"), key=k("kubali"),
+                              on_click=lambda: st.session_state.update({k("imekubaliwa"): sasa}))
+                else:
+                    bonyeza = st.button(L("tengeneza"), key=k("btn"), type="primary")
+
+    if bonyeza:
         if kazi and not salio_la_bure.ruhusu(maneno_mapya):
             return None
         shindwa = []
