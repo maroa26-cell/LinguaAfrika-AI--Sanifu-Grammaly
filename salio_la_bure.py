@@ -1,11 +1,11 @@
-"""Salio la bure (maneno 600 kwa kila akaunti ya Google), linahifadhiwa kwenye Neon.
+"""Salio la bure (maneno 700 kwa kila akaunti ya Google), linahifadhiwa kwenye Neon.
 
 Hadi [auth] iwekwe kwenye Secrets, app inaendelea kama zamani (mwanya bado upo).
 """
 import psycopg
 import streamlit as st
 
-MANENO_YA_BURE = 600
+MANENO_YA_BURE = 700
 _UFUNGUO = "freemium_words_used"
 
 
