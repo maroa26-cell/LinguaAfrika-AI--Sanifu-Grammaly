@@ -1224,6 +1224,11 @@ elif "sauti" in chaguo_menyu:
     str_platform.markdown(
         f"<h3 style='color: #D97706;'>{html.escape(tr('title_sauti'))}</h3>",
         unsafe_allow_html=True)
+    # Vichupo vyote vionekane: vikikosa nafasi vinahamia mstari unaofuata (simu pia)
+    str_platform.markdown(
+        "<style>[data-testid='stTabs'] [role='tablist']{flex-wrap:wrap !important;overflow:visible !important;"
+        "height:auto !important;row-gap:4px;}"
+        "[data-testid='stTabs'] [role='tab']{flex:0 0 auto;}</style>", unsafe_allow_html=True)
     t_imla, t_youtube, t_tts, t_pod, t_jifunze, t_mkalimani = str_platform.tabs([
         tr("tab_imla"), tr("tab_youtube"), maandishi_kuwa_sauti.jina_la_kichupo(),
         studio_ya_podcast.jina_la_kichupo(), tr("tab_learn"), Mkarimani.jina_la_kichupo()])
