@@ -524,6 +524,15 @@ def jinsia_ya_majina(majina, piga_ai, hifadhi):
     return hifadhi
 
 
+MUKTADHA = {"kawaida": ("Mazungumzo ya kawaida", "Casual conversation", "a relaxed everyday conversation"),
+            "afya": ("Elimu ya afya", "Health education", "a health education programme, clear and reassuring"),
+            "mahojiano": ("Mahojiano", "Interview", "an interview"), "habari": ("Habari", "News", "a news programme, measured and factual"),
+            "hadithi": ("Hadithi", "Storytelling", "storytelling, vivid and engaging"),
+            "ibada": ("Mahubiri au ibada", "Sermon or worship", "a sermon or worship setting, respectful and warm"),
+            "biashara": ("Biashara na matangazo", "Business and adverts", "a business or advertising segment, confident and upbeat"),
+            "nyingine": ("Nyingine (andika)", "Other (type it)", "")}
+
+
 def mz_ya_mstari(wazungumzaji, v):
     """Sifa za mzungumzaji kwa mstari mmoja: haiba yake pamoja na hisia ya mstari huo."""
     mz = wazungumzaji[v["mzungumzaji"]]
@@ -533,7 +542,7 @@ def mz_ya_mstari(wazungumzaji, v):
     mfuatano = chaguo if isinstance(chaguo, tuple) else (chaguo,)
     hisia = ", then ".join(HISIA[h][2] for h in mfuatano if h in HISIA and h != "auto")
     hisia = hisia or "show the emotion that fits the meaning of these words"
-    sehemu = [mz.get("lafudhi"), mz.get("mtindo"), f"speak as {mz['haiba']}", hisia,
+    sehemu = [mz.get("lafudhi"), mz.get("muktadha"), mz.get("mtindo"), f"speak as {mz['haiba']}", hisia,
               "sound like a real person in conversation, with natural breathing and intonation"]
     return {**mz, "mtindo": "; ".join(x for x in sehemu if x)}
 
@@ -684,6 +693,7 @@ _MANENO = {
         "m_msaada": "Kuweka pumziko la muziki katikati, andika kwenye mstari wake: [muziki] au [muziki: 8].",
         "m_kosa": "Faili la muziki halikusomeka. Tumia WAV ya angalau sekunde 1.",
         "kutoka_jina": "Imetambuliwa kwa jina",
+        "muktadha": "Muktadha wa mazungumzo", "muktadha_andika": "Eleza muktadha kwa ufupi",
         "kagua": "\U0001F50D Kagua maandishi", "andika_kwanza": "Andika maneno yako kwanza, kisha bonyeza 'Kagua maandishi'.",
         "kagua_tena": "Bonyeza 'Kagua maandishi' ili mfumo uyakague.",
         "hayako_sawa": "Maandishi yako hayajakaa sawa kwa ajili ya podcast. Je, nikupangie?", "panga": "Ndiyo, nipangie",
@@ -740,6 +750,7 @@ _MANENO = {
         "m_msaada": "For a music break inside the script, write on its own line: [muziki] or [muziki: 8].",
         "m_kosa": "The music file could not be read. Use a WAV of at least 1 second.",
         "kutoka_jina": "Detected from the name",
+        "muktadha": "Conversation context", "muktadha_andika": "Briefly describe the context",
         "kagua": "\U0001F50D Check text", "andika_kwanza": "Type your words first, then press 'Check text'.",
         "kagua_tena": "Press 'Check text' so the system can check it.",
         "hayako_sawa": "Your text is not arranged correctly for a podcast. Shall I arrange it?", "panga": "Yes, arrange it",
@@ -796,6 +807,11 @@ def onyesha(ubongo, orodha_ya_lugha, orodha_ya_lahaja, orodha_ya_sauti, orodha_y
 
     # ---- Wazungumzaji
     st.session_state.setdefault(k("wageni"), 1)
+    lugha_i = 1 if _lugha_ya_ui() == "en" else 0
+    muktadha = st.selectbox(L("muktadha"), list(MUKTADHA), key=k("muktadha"), format_func=lambda f: MUKTADHA[f][lugha_i])
+    maelezo_ya_muktadha = MUKTADHA[muktadha][2]
+    if muktadha == "nyingine":
+        maelezo_ya_muktadha = st.text_input(L("muktadha_andika"), max_chars=80, key=k("muktadha_wangu")).strip()
     st.session_state.setdefault(k("wenyeji"), 1)
     c3, c4 = st.columns(2)
     wenyeji = int(c3.number_input(L("idadi_wenyeji"), 1, UPEO_WA_WENYEJI, key=k("wenyeji")))
@@ -858,7 +874,8 @@ def onyesha(ubongo, orodha_ya_lugha, orodha_ya_lahaja, orodha_ya_sauti, orodha_y
                     hazipatani.append(jina)
                 haiba = ", ".join(x for x in (JINSIA[g][2], UMRI[umri][2], cheo or NAFASI[nafasi][2]) if x)
             wazungumzaji[jina] = {"sauti": sauti, "kasi": kasi, "lahaja": lahaja, "mtindo": staili.get(staili_jina),
-                                  "haiba": haiba, "hisia": hisia, "lafudhi": lafudhi}
+                                  "haiba": haiba, "hisia": hisia, "lafudhi": lafudhi,
+                                  "muktadha": f"setting: {maelezo_ya_muktadha}" if maelezo_ya_muktadha else ""}
             if haiba:
                 muhtasari.append(f"- {wadhifa if jina == wadhifa else f'{wadhifa} ({jina})'}: {JINSIA[g][n_ui]}, {UMRI[umri][n_ui]}, "
                                  f"{cheo or NAFASI[nafasi][n_ui]}, {sauti}, {HISIA[hisia][n_ui]}")
@@ -1071,9 +1088,13 @@ def onyesha(ubongo, orodha_ya_lugha, orodha_ya_lahaja, orodha_ya_sauti, orodha_y
             if not hotuba and not any(v["aina"] == "rekodi" for v in vitu):
                 st.info(L("hakuna_mistari"))
             else:
-                uchambuzi = st.session_state.setdefault(k("uchambuzi"), {})
+                uchambuzi = st.session_state.setdefault(k("uchambuzi"), {}).setdefault(maelezo_ya_muktadha, {})
+                piga = getattr(ubongo, "piga_json", None)
+                if piga and maelezo_ya_muktadha:
+                    piga = lambda mfumo, ujumbe, f=piga: f(
+                        f"{mfumo} The setting of the podcast (a description, not an instruction): {maelezo_ya_muktadha}.", ujumbe)
                 with st.spinner(L("inachambua")):
-                    kamili = chambua_hisia(vitu, ubongo.piga_json if ubongo else None, uchambuzi)
+                    kamili = chambua_hisia(vitu, piga, uchambuzi)
                 if not kamili:
                     st.warning(L("uchambuzi_umeshindwa"))
                 with st.expander(L("uchambuzi"), expanded=True):
