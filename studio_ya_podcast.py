@@ -406,10 +406,10 @@ def panga_hati(maandishi, wazungumzaji):
 # ---------------------------------------------------------------- Haiba na hisia
 # funguo: (Kiswahili, English, maelezo kwa injini ya sauti)
 JINSIA = {"kike": ("Mwanamke / msichana", "Female", "female"), "kiume": ("Mwanaume / mvulana", "Male", "male")}
-UMRI = {"mtoto": ("Mtoto", "Child", "a young child, light and curious"),
+UMRI = {"mtoto": ("Mtoto", "Child", "a curious, simple childlike manner"),
         "kijana": ("Kijana", "Youth", "a young person, lively and energetic"),
         "mzima": ("Mtu mzima", "Adult", "an adult, confident and clear"),
-        "mzee": ("Mzee", "Elderly", "an elderly person, unhurried, wise and gentle")}
+        "mzee": ("Mzee", "Elderly", "an unhurried, wise and gentle elderly manner")}
 NAFASI = {"kawaida": ("Hakuna cheo", "No title", ""), "baba": ("Baba", "Father", "a caring father"),
           "mama": ("Mama", "Mother", "a caring mother"), "daktari": ("Daktari", "Doctor", "a reassuring doctor"),
           "muuguzi": ("Muuguzi", "Nurse", "a kind nurse"), "mwalimu": ("Mwalimu", "Teacher", "a patient teacher"),
@@ -531,6 +531,48 @@ MUKTADHA = {"kawaida": ("Mazungumzo ya kawaida", "Casual conversation", "a relax
             "ibada": ("Mahubiri au ibada", "Sermon or worship", "a sermon or worship setting, respectful and warm"),
             "biashara": ("Biashara na matangazo", "Business and adverts", "a business or advertising segment, confident and upbeat"),
             "nyingine": ("Nyingine (andika)", "Other (type it)", "")}
+
+
+def kimo_cha_sauti(wav_bytes):
+    """Kimo cha kawaida (Hz) cha sauti kwenye kipande, au None kama hakipimiki."""
+    a, rate = soma_wav(wav_bytes)
+    n, thamani = int(0.04 * rate), []
+    chini, juu = int(rate / 400), int(rate / 70)
+    for i in range(0, a.size - n, n):
+        f = a[i:i + n] - a[i:i + n].mean()
+        if np.sqrt(np.mean(f * f)) < 0.02:
+            continue
+        r = np.fft.irfft(np.abs(np.fft.rfft(f, 2 * n)) ** 2)[:juu + 1]
+        r = r / np.maximum(n - np.arange(juu + 1), 1)          # ondoa upendeleo wa lag fupi
+        if r[0] <= 0:
+            continue
+        kilele = r[chini:].max()
+        if kilele / r[0] > 0.45:
+            # lag ya kwanza yenye kilele karibu na kikubwa huzuia kusoma nusu ya kimo halisi
+            lag = chini + int(np.argmax(r[chini:] >= 0.9 * kilele))
+            while lag < juu and r[lag + 1] > r[lag]:
+                lag += 1
+            thamani.append(rate / lag)
+    return float(np.median(thamani)) if len(thamani) >= 5 else None
+
+
+def mistari_iliyohama(vipimo):
+    """vipimo: [(mzungumzaji, jinsia, kimo, funguo, lebo)]. Hurudisha [(funguo, lebo)] zenye sauti iliyohama."""
+    kwa_mtu = {}
+    for mtu, _, f0, _, _ in vipimo:
+        if f0:
+            kwa_mtu.setdefault(mtu, []).append(f0)
+    matokeo = []
+    for mtu, g, f0, funguo, lebo in vipimo:
+        if not f0:
+            continue
+        nje = (g == "female" and f0 < 140) or (g == "male" and f0 > 210)
+        if len(kwa_mtu[mtu]) >= 3:
+            uwiano = f0 / float(np.median(kwa_mtu[mtu]))
+            nje = nje or uwiano > 1.35 or uwiano < 0.74
+        if nje:
+            matokeo.append((funguo, lebo))
+    return matokeo
 
 
 def mz_ya_mstari(wazungumzaji, v):
@@ -694,6 +736,8 @@ _MANENO = {
         "m_kosa": "Faili la muziki halikusomeka. Tumia WAV ya angalau sekunde 1.",
         "kutoka_jina": "Imetambuliwa kwa jina",
         "muktadha": "Muktadha wa mazungumzo", "muktadha_andika": "Eleza muktadha kwa ufupi",
+        "hama": "Sauti ya mistari hii inaonekana kuhama kutoka sauti ya mhusika. Sikiliza, kisha amua:",
+        "rudia": "Tengeneza upya mistari hiyo (inakata salio tena)",
         "kagua": "\U0001F50D Kagua maandishi", "andika_kwanza": "Andika maneno yako kwanza, kisha bonyeza 'Kagua maandishi'.",
         "kagua_tena": "Bonyeza 'Kagua maandishi' ili mfumo uyakague.",
         "hayako_sawa": "Maandishi yako hayajakaa sawa kwa ajili ya podcast. Je, nikupangie?", "panga": "Ndiyo, nipangie",
@@ -751,6 +795,8 @@ _MANENO = {
         "m_kosa": "The music file could not be read. Use a WAV of at least 1 second.",
         "kutoka_jina": "Detected from the name",
         "muktadha": "Conversation context", "muktadha_andika": "Briefly describe the context",
+        "hama": "The voice on these lines seems to have drifted from the speaker's voice. Listen, then decide:",
+        "rudia": "Regenerate those lines (uses balance again)",
         "kagua": "\U0001F50D Check text", "andika_kwanza": "Type your words first, then press 'Check text'.",
         "kagua_tena": "Press 'Check text' so the system can check it.",
         "hayako_sawa": "Your text is not arranged correctly for a podcast. Shall I arrange it?", "panga": "Yes, arrange it",
@@ -866,6 +912,11 @@ def onyesha(ubongo, orodha_ya_lugha, orodha_ya_lahaja, orodha_ya_sauti, orodha_y
             lahaja = lahaja or (lahaja_orodha[0] if lahaja_orodha else None)
             lafudhi = (f"keep exactly the same voice and the same {lahaja or lugha} accent of {lugha} from the first word "
                        "to the last; only the emotion changes, never the accent")
+            if g:
+                neno = JINSIA[g][2]
+                lafudhi += (f"; VOICE LOCK: one consistent {neno} speaker in every line, never switch to another voice or "
+                            f"gender, never make the voice unusually deep or thin; emotion may raise or lower the pitch only "
+                            f"slightly, inside this voice's natural vocal range")
             haiba = ""
             if not (g and umri and nafasi) or (nafasi == "nyingine" and not cheo):
                 hazijajazwa.append(jina or wadhifa)
@@ -874,7 +925,7 @@ def onyesha(ubongo, orodha_ya_lugha, orodha_ya_lahaja, orodha_ya_sauti, orodha_y
                     hazipatani.append(jina)
                 haiba = ", ".join(x for x in (JINSIA[g][2], UMRI[umri][2], cheo or NAFASI[nafasi][2]) if x)
             wazungumzaji[jina] = {"sauti": sauti, "kasi": kasi, "lahaja": lahaja, "mtindo": staili.get(staili_jina),
-                                  "haiba": haiba, "hisia": hisia, "lafudhi": lafudhi,
+                                  "haiba": haiba, "hisia": hisia, "lafudhi": lafudhi, "jinsia": JINSIA[g][2] if g else "",
                                   "muktadha": f"setting: {maelezo_ya_muktadha}" if maelezo_ya_muktadha else ""}
             if haiba:
                 muhtasari.append(f"- {wadhifa if jina == wadhifa else f'{wadhifa} ({jina})'}: {JINSIA[g][n_ui]}, {UMRI[umri][n_ui]}, "
@@ -1146,6 +1197,14 @@ def onyesha(ubongo, orodha_ya_lugha, orodha_ya_lahaja, orodha_ya_sauti, orodha_y
             else:
                 st.session_state[k("matokeo")] = jenga_podcast(vitu, wazungumzaji, lugha, kashe, rekodi, pumziko_msingi,
                                                              muziki, aina_muziki in ("mapumziko", "vyote"), nyuma_db)
+                vipimo = []
+                for v in vitu:
+                    if v["aina"] == "hotuba":
+                        mz = mz_ya_mstari(wazungumzaji, v)
+                        f = funguo_la_mstari(lugha, v["maandishi"], mz)
+                        vipimo.append((v["mzungumzaji"], mz.get("jinsia"), kimo_cha_sauti(kashe[f]), f,
+                                       f"{v['mzungumzaji']}: {v['maandishi'][:60]}"))
+                st.session_state[k("matokeo")]["zilizohama"] = mistari_iliyohama(vipimo)
         except Exception as e:
             if onyesha_hitilafu:
                 onyesha_hitilafu(L("kosa"), e)
@@ -1154,6 +1213,13 @@ def onyesha(ubongo, orodha_ya_lugha, orodha_ya_lahaja, orodha_ya_sauti, orodha_y
     if r:
         st.success(L("tayari", d=f"{r['muda'] / 60:.1f}"))
         st.audio(r["wav"], format="audio/wav")
+        if r.get("zilizohama"):
+            st.warning(L("hama") + "\n" + "\n".join(f"- {x}" for _, x in r["zilizohama"]))
+
+            def rudia():
+                for f, _ in st.session_state.pop(k("matokeo"))["zilizohama"]:
+                    st.session_state[k("kashe")].pop(f, None)
+            st.button(L("rudia"), key=k("rudia"), on_click=rudia)
         with st.expander(L("ratiba")):
             st.text(r["maandishi_ya_ratiba"])
         if PAKUA_KWA_WOTE or ni_premium:
