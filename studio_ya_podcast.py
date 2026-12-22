@@ -25,6 +25,7 @@ import numpy as np
 
 import manukuu
 import marekebisho_matamshi
+import muziki_wa_mada
 
 KASI_YA_SAMPULI = 24000            # kasi ya sampuli ya sauti zinazotoka kwenye injini (Azure na Gemini)
 UPEO_WA_WAGENI = 5
@@ -45,7 +46,7 @@ LENGO_RMS_DB = -20.0
 KILELE_JUU = 0.97
 SAKAFU_YA_KIMYA_DB = -62.0         # chini ya hapa ni kimya halisi; juu yake ni sauti ndogo (inaonywa, haikataliwi)
 SALIO_LA_BURE_JUMLA = 700          # lazima ilingane na salio la bure kwenye app.py
-PAKUA_KWA_WOTE = False             # false = wanaolipia pekee wanapakua; wa bure wanasikiliza tu
+PAKUA_KWA_WOTE = True              # kwa muda: wote wanapakua; rudisha False wateja wakianza kujiunga
 
 
 # ---------------------------------------------------------------- Sauti: kusoma, kuandika, kubadilisha
@@ -1011,7 +1012,15 @@ def onyesha(ubongo, orodha_ya_lugha, orodha_ya_lahaja, orodha_ya_sauti, orodha_y
     if aina_muziki != "hakuna":
         faili_m = st.file_uploader(L("m_chanzo"), type=["wav"], key=k("muziki_faili"))
         st.caption(L("m_haki"))
-        muziki = muziki_mororo()
+        en = _lugha_ya_ui() == "en"
+        mahadhi = st.selectbox("Music mood" if en else "Mahadhi ya muziki", ["auto", *muziki_wa_mada.MAHADHI],
+                               key=k("mahadhi"),
+                               format_func=lambda x: ("Automatic (from topic)" if en else "Otomatiki (kulingana na mada)")
+                               if x == "auto" else muziki_wa_mada.MAHADHI[x][6 if en else 5])
+        if mahadhi == "auto":
+            mahadhi = muziki_wa_mada.chagua_hisia(st.session_state.get(k("hati"), ""))
+            st.caption(("Chosen mood: " if en else "Mahadhi yaliyochaguliwa: ") + muziki_wa_mada.MAHADHI[mahadhi][6 if en else 5])
+        muziki = linganisha_kiwango(muziki_wa_mada.tengeneza(mahadhi, KASI_YA_SAMPULI))
         if faili_m is not None:
             try:
                 a_m, r_m = soma_wav(faili_m.getvalue())
@@ -1275,6 +1284,7 @@ def onyesha(ubongo, orodha_ya_lugha, orodha_ya_lahaja, orodha_ya_sauti, orodha_y
                                     1 if _lugha_ya_ui() == "en" else 0)
         with st.expander(L("ratiba")):
             st.text(r["maandishi_ya_ratiba"])
+        st.markdown("#### ⬇️ " + ("Download podcast" if _lugha_ya_ui() == "en" else "Pakua Podcast"))
         if PAKUA_KWA_WOTE or ni_premium:
             st.download_button(L("pakua"), r["wav"], file_name="podcast.wav", mime="audio/wav", key=k("pakua"))
             st.download_button("Pakua manukuu (SRT)" if _lugha_ya_ui() != "en" else "Download subtitles (SRT)",
