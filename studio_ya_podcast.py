@@ -23,6 +23,7 @@ import wave
 
 import numpy as np
 
+import chapa
 import manukuu
 import marekebisho_matamshi
 import muziki_wa_mada
@@ -866,6 +867,20 @@ NAFASI_ZA_WENYEJI = [0, 6, 7]     # namba za visanduku; hazibadiliki idadi inapo
 NAFASI_ZA_WAGENI = [1, 2, 3, 4, 5]
 
 
+def weka_chapa(r, sauti_ya_chapa, maneno):
+    """Nakala ya matokeo yenye tangazo mwanzoni na mwishoni; ratiba ya manukuu inasogezwa. r haibadiliki."""
+    a, rate = soma_wav(r["wav"])
+    b, rate_b = soma_wav(sauti_ya_chapa)
+    b = linganisha_kiwango(badilisha_kasi(b, rate_b, rate), rate)
+    kimya = np.zeros(int(0.5 * rate), dtype=np.float32)
+    urefu, sogeza = b.size / rate, (b.size + kimya.size) / rate
+    ratiba = [{"mwanzo": 0.0, "mwisho": urefu, "lebo": maneno}]
+    ratiba += [{**x, "mwanzo": x["mwanzo"] + sogeza, "mwisho": x["mwisho"] + sogeza} for x in r["ratiba"]]
+    mwisho = sogeza + a.size / rate + kimya.size / rate
+    ratiba.append({"mwanzo": mwisho, "mwisho": mwisho + urefu, "lebo": maneno})
+    return {**r, "wav": andika_wav(np.concatenate([b, kimya, a, kimya, b]).astype(np.float32), rate), "ratiba": ratiba}
+
+
 def onyesha(ubongo, orodha_ya_lugha, orodha_ya_lahaja, orodha_ya_sauti, orodha_ya_kasi, staili, jinsia,
             hesabu_maneno, salio_la_bure, ni_premium=False, onyesha_hitilafu=None, ufunguo="pod"):
     import streamlit as st
@@ -1270,6 +1285,20 @@ def onyesha(ubongo, orodha_ya_lugha, orodha_ya_lahaja, orodha_ya_sauti, orodha_y
         st.rerun()                                    # salio la pembeni lionyeshe idadi mpya
 
     r = st.session_state.get(k("matokeo"))
+    chapa_imeshindwa = False
+    if r and not ni_premium:                      # akilipia, chapa inatoka yenyewe
+        en = _lugha_ya_ui() == "en"
+        maneno = chapa.MANENO["en" if en else "sw"]
+        hifadhi = k("chapa_en" if en else "chapa_sw")
+        if not st.session_state.get(hifadhi):
+            try:
+                st.session_state[hifadhi] = ubongo.zindua_jifunze_lugha_audio(maneno, "English" if en else "Kiswahili")
+            except Exception as e:
+                print(f"[studio_ya_podcast] chapa: {type(e).__name__}")
+        if st.session_state.get(hifadhi):
+            r = weka_chapa(r, st.session_state[hifadhi], maneno)
+        else:
+            chapa_imeshindwa = True
     if r:
         st.success(L("tayari", d=f"{r['muda'] / 60:.1f}"))
         manukuu.onyesha(st, r["wav"], r["ratiba"])
@@ -1285,8 +1314,15 @@ def onyesha(ubongo, orodha_ya_lugha, orodha_ya_lahaja, orodha_ya_sauti, orodha_y
         with st.expander(L("ratiba")):
             st.text(r["maandishi_ya_ratiba"])
         st.markdown("#### ⬇️ " + ("Download podcast" if _lugha_ya_ui() == "en" else "Pakua Podcast"))
-        if PAKUA_KWA_WOTE or ni_premium:
-            st.download_button(L("pakua"), r["wav"], file_name="podcast.wav", mime="audio/wav", key=k("pakua"))
+        if chapa_imeshindwa:
+            st.warning("Could not add the label; try again shortly." if _lugha_ya_ui() == "en"
+                       else "Chapa haikuweza kuwekwa; jaribu tena baada ya muda mfupi ili upakue.")
+        elif PAKUA_KWA_WOTE or ni_premium:
+            sauti_mp3 = chapa.mp3(r["wav"])
+            jina = "podcast" if ni_premium else "LingualAfricaSanifu_podcast"
+            st.download_button(L("pakua").replace("WAV", "MP3"), sauti_mp3 or r["wav"],
+                               file_name=jina + (".mp3" if sauti_mp3 else ".wav"),
+                               mime="audio/mpeg" if sauti_mp3 else "audio/wav", key=k("pakua"))
             st.download_button("Pakua manukuu (SRT)" if _lugha_ya_ui() != "en" else "Download subtitles (SRT)",
                                manukuu.srt(r["ratiba"]), file_name="podcast.srt", mime="text/plain", key=k("pakua_srt"))
             st.download_button(L("pakua_ratiba"), r["maandishi_ya_ratiba"], file_name="podcast_ratiba.txt", mime="text/plain", key=k("pakua_ratiba"))
