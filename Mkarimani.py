@@ -168,6 +168,17 @@ def weka_sauti(video, folda, vipande, urefu, tengeneza_sauti, maendeleo, kashe):
         return f.read()
 
 
+def maneno_yanatosha(salio, idadi):
+    """True kama salio linatosha; vinginevyo taja sababu na idadi ya maneno."""
+    baki = salio.baki()
+    if baki >= idadi:
+        return True
+    ina = f"ina maneno {idadi}" if idadi > 1 else "inahitaji maneno"
+    st.error(f"Video yako imekataliwa kwa sababu ya MANENO: {ina}, umebakiwa na maneno {baki}. "
+             "Tumia video fupi zaidi au ongeza salio. Hukukatwa.")
+    return False
+
+
 def kitambulisho_cha_youtube(url):
     m = re.match(r"^\s*https?://(?:www\.|m\.)?(?:youtu\.be/|youtube\.com/(?:watch\?(?:[^#\s]*&)?v=|shorts/|live/))"
                  r"([A-Za-z0-9_-]{11})(?![A-Za-z0-9_-])", url or "")
@@ -215,14 +226,14 @@ def onyesha_youtube(vid, lugha, hesabu_maneno, salio):
                f"Ni dakika {UPEO_WA_DAKIKA} za mwanzo. Sauti iliyotafsiriwa inapatikana kwa video iliyopakiwa tu.")
     kazi = st.session_state.setdefault("mk_yt", {})
     if st.button("\U0001F30D Tafsiri video ya YouTube", type="primary", key="mk_yt_anza"):
-        if (vid, lugha) not in kazi and salio.ruhusu(1):
+        if (vid, lugha) not in kazi and maneno_yanatosha(salio, 1):
             try:
                 with st.spinner("Gemini inaitazama video na kutafsiri..."):
                     vipande = youtube_vipande(vid, lugha)
                 if not vipande:
                     raise RuntimeError("Hakuna maneno yaliyosikika.")
                 maneno = sum(hesabu_maneno(v["asili"]) for v in vipande)
-                if salio.ruhusu(maneno):
+                if maneno_yanatosha(salio, maneno):
                     kazi[(vid, lugha)] = vipande
                     salio.ongeza(maneno)            # baada ya mafanikio, mara moja tu
             except Exception as e:
@@ -255,17 +266,20 @@ def onyesha(ubongo, lugha_zote, hesabu_maneno, salio, ni_premium=False):
             with st.spinner("Inanukuu na kutafsiri..."), tempfile.TemporaryDirectory() as folda:
                 data = faili.getvalue() if faili else pakua_link(link)
                 if len(data) > UPEO_WA_MB * 1024 * 1024:
-                    raise RuntimeError(f"Video ni kubwa kuliko MB {UPEO_WA_MB}.")
+                    raise RuntimeError(f"Video yako imekataliwa kwa sababu ya UKUBWA: ina MB {len(data) / 1048576:.0f}, "
+                                       f"kikomo ni MB {UPEO_WA_MB}. Hukukatwa.")
                 funguo = (hashlib.sha256(data).hexdigest(), lugha)
                 if funguo not in kazi:
-                    if not salio.ruhusu(1):
+                    if not maneno_yanatosha(salio, 1):
                         return
                     video, mp3 = os.path.join(folda, "video"), os.path.join(folda, "sauti.mp3")
                     with open(video, "wb") as f:
                         f.write(data)
                     urefu = urefu_wa_video(video)
                     if urefu > UPEO_WA_DAKIKA * 60:
-                        raise RuntimeError(f"Video imezidi dakika {UPEO_WA_DAKIKA}; ikate kwanza.")
+                        raise RuntimeError(
+                            f"Video yako imekataliwa kwa sababu ya MUDA: ina dakika {int(urefu // 60)}:{int(urefu % 60):02}, "
+                            f"kikomo ni dakika {UPEO_WA_DAKIKA}:00. Ikate kwanza. Hukukatwa.")
                     try:
                         _endesha("-i", video, "-vn", "-ac", "1", "-ar", "16000", "-b:a", "48k", mp3)
                     except RuntimeError:
@@ -274,7 +288,7 @@ def onyesha(ubongo, lugha_zote, hesabu_maneno, salio, ni_premium=False):
                     if not asili:
                         raise RuntimeError("Hakuna maneno yaliyosikika kwenye video.")
                     maneno = sum(hesabu_maneno(v["text"]) for v in asili)
-                    if not salio.ruhusu(maneno):
+                    if not maneno_yanatosha(salio, maneno):
                         return
                     kazi[funguo] = {"video": data, "urefu": urefu, "maneno": maneno, "asili": asili,
                                     "vipande": tafsiri_vipande(asili, lugha, ubongo.piga_json),
@@ -311,7 +325,7 @@ def onyesha(ubongo, lugha_zote, hesabu_maneno, salio, ni_premium=False):
     imeshindwa = False
     if sauti and (r["dub"] is None or r["dub"][0] != sauti):
         if st.button("\U0001F3A7 Tengeneza sauti ya tafsiri", key="mk_dub") and (
-                funguo in zilizolipiwa or salio.ruhusu(r["maneno"])):
+                funguo in zilizolipiwa or maneno_yanatosha(salio, r["maneno"])):
             akiba = getattr(ubongo, "openai_client", None)
             ubongo.openai_client = None
             try:
