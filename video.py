@@ -4,9 +4,7 @@ import subprocess
 import tempfile
 import textwrap
 
-import arabic_reshaper
 import imageio_ffmpeg
-from bidi.algorithm import get_display
 from PIL import Image, ImageDraw, ImageFont
 
 import manukuu
@@ -34,7 +32,12 @@ def _fonti(herufi, ukubwa):
 
 def _mstari(d, maandishi, y, ukubwa, rangi):
     """Huchora mstari mmoja katikati, kila kikundi cha herufi kwa fonti yake (Kiarabu huunganishwa, kulia-kushoto)."""
-    maandishi = get_display(arabic_reshaper.reshape(maandishi))
+    try:                                  # zikikosekana, video bado inatengenezwa; Kiarabu tu hakiunganishwi
+        import arabic_reshaper
+        from bidi.algorithm import get_display
+        maandishi = get_display(arabic_reshaper.reshape(maandishi))
+    except ImportError:
+        print("[video] arabic-reshaper/python-bidi hazijasakinishwa")
     vikundi = []
     for h in maandishi:
         f = _fonti(h, ukubwa)
