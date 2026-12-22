@@ -1234,7 +1234,13 @@ class CerebralCortex:
     # ============================================================
     # SEHEMU YA KUZALISHA SAUTI (TTS) - Inarudisha bytes za WAV
     # ============================================================
+    _kufuli_la_tts = __import__("threading").Lock()
+
     def _mteja_wa_tts(self):
+        with CerebralCortex._kufuli_la_tts:   # bila kufuli, mteja wa ziada hufutwa na kufungwa akiwa anatumika
+            return self._unda_mteja_wa_tts()
+
+    def _unda_mteja_wa_tts(self):
         """v2.9: mteja maalum wa TTS kwenye API v1beta.
         'speech_config' ni kipengele cha preview kilicho kwenye v1beta; ombi likienda kwenye toleo jingine la API
         linakataliwa kwa '400 INVALID_ARGUMENT: Unknown name "speechConfig"'. Secret GEMINI_TTS_API_VERSION
@@ -1372,6 +1378,9 @@ class CerebralCortex:
                         # v2.9: ujumbe mrefu zaidi ili sababu kamili ionekane kwenye logi
                         logger.warning("_gemini_tts imeshindwa (modeli %s): %s: %s",
                                        self.gemini_tts_modeli, type(e).__name__, str(e)[:400])
+                        if "429" in str(e) or "RESOURCE_EXHAUSTED" in str(e):
+                            CerebralCortex._gemini_tts_pumziko_hadi = time.time() + 60
+                            break
                         if _ni_kosa_la_ombi(e):
                             # Ombi lenyewe limekataliwa: pumzisha na nenda akiba.
                             CerebralCortex._gemini_tts_pumziko_hadi = time.time() + CerebralCortex.GEMINI_TTS_PUMZIKO_S
