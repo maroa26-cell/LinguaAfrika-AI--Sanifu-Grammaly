@@ -1,4 +1,3 @@
-
 """studio_ya_podcast.py - Studio ya podcast: wazungumzaji wa kuchagua + rekodi za mteja, vyote vikiunganishwa kuwa sauti moja.
 
 Mteja:
@@ -1171,7 +1170,10 @@ def onyesha(ubongo, orodha_ya_lugha, orodha_ya_lahaja, orodha_ya_sauti, orodha_y
                 if not kamili:
                     st.warning(L("uchambuzi_umeshindwa"))
                 with st.expander(L("uchambuzi"), expanded=True):
-                    st.table([{L("jina"): v["mzungumzaji"], L("sentensi"): x,
+                    st.table([{L("jina"): v["mzungumzaji"], L("sauti"): "{} ({})".format(
+                                   wazungumzaji[v["mzungumzaji"]]["sauti"],
+                                   L("kike") if jinsia.get(wazungumzaji[v["mzungumzaji"]]["sauti"], "k") == "k" else L("kiume")),
+                               L("sentensi"): x,
                                L("hisia"): HISIA[uchambuzi[x][0]][n_ui], L("ujumbe"): uchambuzi[x][1]}
                               for v in hotuba for x in sentensi_za(v["maandishi"]) if x in uchambuzi])
                 vitu = gawanya_kwa_hisia(vitu, wazungumzaji, uchambuzi)
