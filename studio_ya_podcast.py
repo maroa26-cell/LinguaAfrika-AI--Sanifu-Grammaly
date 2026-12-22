@@ -1,3 +1,4 @@
+
 """studio_ya_podcast.py - Studio ya podcast: wazungumzaji wa kuchagua + rekodi za mteja, vyote vikiunganishwa kuwa sauti moja.
 
 Mteja:
@@ -23,6 +24,7 @@ import wave
 
 import numpy as np
 
+import manukuu
 import marekebisho_matamshi
 
 KASI_YA_SAMPULI = 24000            # kasi ya sampuli ya sauti zinazotoka kwenye injini (Azure na Gemini)
@@ -1262,7 +1264,7 @@ def onyesha(ubongo, orodha_ya_lugha, orodha_ya_lahaja, orodha_ya_sauti, orodha_y
     r = st.session_state.get(k("matokeo"))
     if r:
         st.success(L("tayari", d=f"{r['muda'] / 60:.1f}"))
-        st.audio(r["wav"], format="audio/wav")
+        manukuu.onyesha(st, r["wav"], r["ratiba"])
         if r.get("zilizohama"):
             st.warning(L("hama") + "\n" + "\n".join(f"- {x}" for _, x in r["zilizohama"]))
 
@@ -1276,6 +1278,8 @@ def onyesha(ubongo, orodha_ya_lugha, orodha_ya_lahaja, orodha_ya_sauti, orodha_y
             st.text(r["maandishi_ya_ratiba"])
         if PAKUA_KWA_WOTE or ni_premium:
             st.download_button(L("pakua"), r["wav"], file_name="podcast.wav", mime="audio/wav", key=k("pakua"))
+            st.download_button("Pakua manukuu (SRT)" if _lugha_ya_ui() != "en" else "Download subtitles (SRT)",
+                               manukuu.srt(r["ratiba"]), file_name="podcast.srt", mime="text/plain", key=k("pakua_srt"))
             st.download_button(L("pakua_ratiba"), r["maandishi_ya_ratiba"], file_name="podcast_ratiba.txt", mime="text/plain", key=k("pakua_ratiba"))
         else:
             st.caption(L("pakua_malipo"))
