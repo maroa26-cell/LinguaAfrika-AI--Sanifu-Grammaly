@@ -341,6 +341,13 @@ def gundua_wazungumzaji(maandishi):
     return matokeo
 
 
+def badilisha_lebo(maandishi, la_zamani, jipya):
+    """Hubadilisha 'La zamani:' kuwa 'Jipya:' kwenye lebo za wazungumzaji tu, si ndani ya sentensi."""
+    lebo = re.compile(rf"((?:^|(?<=[.!?\u2026\"\u201d]))[ \t]*){re.escape(la_zamani)}(?=[ \t]*(?:\([^)\n]*\)[ \t]*)?[:\uFF1A])",
+                      re.IGNORECASE | re.MULTILINE)
+    return lebo.sub(lambda m: m.group(1) + jipya, maandishi)
+
+
 def panga_hati(maandishi, wazungumzaji):
     """Hupanga maandishi kuwa 'Jina: maneno' bila kubadilisha maneno yenyewe (haitumii AI wala salio)."""
     majina = {_kawaida(n): n for n in wazungumzaji}
@@ -666,8 +673,8 @@ _MANENO = {
         "sentensi": "Sentensi", "ujumbe": "Ujumbe",
         "uchambuzi_umeshindwa": "Baadhi ya sentensi hazikuchambuliwa. Bonyeza 'Kagua maandishi' tena.",
         "nimeona": "Kwenye matini nimeona wazungumzaji {n}: {w}.",
-        "wapya": "Hawa hawajaandaliwa. Chagua walio wazungumzaji kweli:", "waongeze": "Waongeze",
-        "si_majina": "Hakuna kati yao aliye mzungumzaji",
+        "unamaanisha": "Kwenye matini kuna '{x}'. Unamaanisha mzungumzaji '{y}'?", "ndiyo": "Ndiyo", "hapana": "Hapana",
+        "mhusika": "Andika jina la mhusika sahihi", "sasisha": "Sasisha mzungumzaji", "si_mzungumzaji": "'{x}' si mzungumzaji",
         "wengi": "Wazungumzaji wamezidi: mwisho ni wenyeji 3 na wageni 5.",
         "thibitisha": "Je, idadi na majina haya ni sahihi?", "ni_sahihi": "Ndiyo, ni sahihi",
         "kimya_w": "Hawana maneno kwenye matini: {w}. Ongeza maneno yao au punguza idadi ya wageni.",
@@ -722,8 +729,8 @@ _MANENO = {
         "sentensi": "Sentence", "ujumbe": "Message",
         "uchambuzi_umeshindwa": "Some sentences were not analysed. Press 'Check text' again.",
         "nimeona": "I found {n} speakers in the text: {w}.",
-        "wapya": "These are not set up yet. Select the ones who really are speakers:", "waongeze": "Add them",
-        "si_majina": "None of them is a speaker",
+        "unamaanisha": "The text has '{x}'. Do you mean the speaker '{y}'?", "ndiyo": "Yes", "hapana": "No",
+        "mhusika": "Type the correct speaker's name", "sasisha": "Update speaker", "si_mzungumzaji": "'{x}' is not a speaker",
         "wengi": "Too many speakers: the limit is 3 hosts and 5 guests.",
         "thibitisha": "Are this number and these names correct?", "ni_sahihi": "Yes, correct",
         "kimya_w": "No words in the text for: {w}. Add their words or reduce the number of guests.",
@@ -976,14 +983,33 @@ def onyesha(ubongo, orodha_ya_lugha, orodha_ya_lahaja, orodha_ya_sauti, orodha_y
             else:
                 st.session_state[k("wenyeji")] = max(st.session_state[k("wenyeji")], NAFASI_ZA_WENYEJI.index(i) + 1)
 
+    def sasisha(x, y, matajwa):
+        """Ndiyo: y ni jina lililokusudiwa. Hapana (y=None): mteja ameandika mhusika sahihi."""
+        majina = {_kawaida(st.session_state[k(f"jina_{i}")].strip()): i for i in zilizopo}
+        if y is None:
+            y = " ".join(st.session_state[k(f"mhusika_{x}")].replace(":", " ").split())
+            if not y:
+                return
+            y = y[0].upper() + y[1:]
+            if _kawaida(y) not in majina:                        # mzungumzaji mpya
+                waongeze([y], matajwa)
+                if st.session_state.get(k("wamezidi")):
+                    return
+        elif y in JINA_ZA_MSINGI and _kawaida(y) not in matajwa:  # nafasi haina jina halisi: ipe jina la matini
+            st.session_state[k(f"jina_{majina[_kawaida(y)]}")] = x
+            y = x
+        st.session_state[k("hati")] = badilisha_lebo(st.session_state[k("hati")], x, y)
+        st.session_state[k("endelea_kagua")] = True
+
     wasubiri = False
+    if st.session_state.pop(k("endelea_kagua"), False):
+        st.session_state[k("imekaguliwa")] = sasa
     if not imezuiwa and st.session_state.get(k("imekaguliwa")) == sasa:
         waliotajwa = gundua_wazungumzaji(hati)
         puuza = st.session_state.setdefault(k("si_majina"), set())
         wapya, wenye_maneno = [], set()
         for jina_t in waliotajwa:
-            sawa = [n for n in wazungumzaji if _kawaida(n) == _kawaida(jina_t)] or [
-                n for n in wazungumzaji if _ni_kosa_la_tahajia(n, jina_t)]
+            sawa = [n for n in wazungumzaji if _kawaida(n) == _kawaida(jina_t)]
             if sawa:
                 wenye_maneno.add(sawa[0])
             elif _kawaida(jina_t) not in puuza:
@@ -994,12 +1020,20 @@ def onyesha(ubongo, orodha_ya_lugha, orodha_ya_lahaja, orodha_ya_sauti, orodha_y
             st.error(L("wengi"))
         if wapya:
             wasubiri = True
-            chaguliwa = st.multiselect(L("wapya"), wapya, default=wapya, key=k("wapya_" + "|".join(wapya)))
-            if chaguliwa:
-                st.button(L("waongeze"), key=k("waongeze"), on_click=waongeze,
-                          args=(chaguliwa, {_kawaida(n) for n in waliotajwa}))
-            else:
-                st.button(L("si_majina"), key=k("puuza"), on_click=lambda: puuza.update(map(_kawaida, wapya)))
+            x = wapya[0]                                          # swali moja kwa wakati
+            matajwa = {_kawaida(n) for n in waliotajwa}
+            huru = [n for n in wazungumzaji if _kawaida(n) not in matajwa]
+            pendekezo = ([n for n in wazungumzaji if _ni_kosa_la_tahajia(n, x)]
+                         or [n for n in huru if n in JINA_ZA_MSINGI] or huru or list(wazungumzaji))
+            y = pendekezo[0]
+            jibu = st.radio(L("unamaanisha", x=x, y=y), ["ndiyo", "hapana"], index=None, horizontal=True,
+                            format_func=L, key=k(f"jibu_{x}_{y}"))
+            if jibu == "ndiyo":
+                st.button(L("sasisha"), key=k("sasisha"), on_click=sasisha, args=(x, y, matajwa))
+            elif jibu == "hapana":
+                st.text_input(L("mhusika"), value=x, max_chars=30, key=k(f"mhusika_{x}"))
+                st.button(L("sasisha"), key=k("sasisha_h"), on_click=sasisha, args=(x, None, matajwa))
+                st.button(L("si_mzungumzaji", x=x), key=k("puuza"), on_click=lambda: puuza.add(_kawaida(x)))
         elif waliotajwa:
             wanyamavu = [n for n in wazungumzaji if n not in wenye_maneno]
             if wanyamavu:
