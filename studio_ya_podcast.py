@@ -1,3 +1,4 @@
+
 """studio_ya_podcast.py - Studio ya podcast: wazungumzaji wa kuchagua + rekodi za mteja, vyote vikiunganishwa kuwa sauti moja.
 
 Mteja:
@@ -757,7 +758,7 @@ _MANENO = {
         "muktadha": "Muktadha wa mazungumzo", "muktadha_andika": "Eleza muktadha kwa ufupi",
         "hama": "Sauti ya mistari hii inaonekana kuhama kutoka sauti ya mhusika. Sikiliza, kisha amua:",
         "rudia": "Tengeneza upya mistari hiyo (bila kukatwa salio)",
-        "ada": "Matini yako ina maneno {w}. Ukikubali utakatwa maneno {n}. Marekebisho ya makosa hayakatwi.",
+        "ada": "Matini yako ina maneno {w}. Utakatwa maneno {n} podcast ikikamilika tu. Marekebisho ya makosa hayakatwi.",
         "kagua": "\U0001F50D Kagua maandishi", "andika_kwanza": "Andika maneno yako kwanza, kisha bonyeza 'Kagua maandishi'.",
         "kagua_tena": "Bonyeza 'Kagua maandishi' ili mfumo uyakague.",
         "hayako_sawa": "Maandishi yako hayajakaa sawa kwa ajili ya podcast. Je, nikupangie?", "panga": "Ndiyo, nipangie",
@@ -817,7 +818,7 @@ _MANENO = {
         "muktadha": "Conversation context", "muktadha_andika": "Briefly describe the context",
         "hama": "The voice on these lines seems to have drifted from the speaker's voice. Listen, then decide:",
         "rudia": "Regenerate those lines (no extra charge)",
-        "ada": "Your text has {w} words. If you agree, {n} words are deducted. Fixing mistakes is free.",
+        "ada": "Your text has {w} words. {n} words are deducted only when the podcast is completed. Fixing mistakes is free.",
         "kagua": "\U0001F50D Check text", "andika_kwanza": "Type your words first, then press 'Check text'.",
         "kagua_tena": "Press 'Check text' so the system can check it.",
         "hayako_sawa": "Your text is not arranged correctly for a podcast. Shall I arrange it?", "panga": "Yes, arrange it",
@@ -1055,6 +1056,7 @@ def onyesha(ubongo, orodha_ya_lugha, orodha_ya_lahaja, orodha_ya_sauti, orodha_y
         st.button(L("rudisha"), key=k("rudisha"), on_click=rudisha)
 
     bonyeza, kazi, vitu, maneno_mapya = False, [], [], 0
+    onyesha_salio_upya = False
 
     def waongeze(wapya, waliopo_kwenye_matini):
         # kwanza nafasi zenye majina ya msingi ambayo hayamo kwenye matini, kisha wageni wapya, kisha wenyeji
@@ -1186,10 +1188,7 @@ def onyesha(ubongo, orodha_ya_lugha, orodha_ya_lahaja, orodha_ya_sauti, orodha_y
                 ada, maneno_yote = maneno_ya_kulipia(" ".join(v["maandishi"] for v in hotuba), zilizolipiwa)
                 st.info(L("ada", w=len(maneno_yote), n=ada))
 
-                def kubali(ada=ada, maneno_yote=maneno_yote, sahihi=sasa):
-                    if ada:
-                        salio_la_bure.ongeza(ada)
-                    zilizolipiwa.append(maneno_yote)
+                def kubali(sahihi=sasa):                      # idhini tu; salio linakatwa baada ya mafanikio
                     st.session_state[k("imekubaliwa")] = sahihi
 
                 if not ni_premium and ada > baki:
@@ -1216,11 +1215,20 @@ def onyesha(ubongo, orodha_ya_lugha, orodha_ya_lahaja, orodha_ya_sauti, orodha_y
                     except Exception as e:
                         print(f"[studio_ya_podcast] {type(e).__name__}: {str(e)[:100]}")
                         return None
-                for x, wav in zip(kazi, _endesha_sambamba(piga, kazi, wafanyakazi=1) if kazi else []):
-                    if wav:
-                        kashe[x["funguo"]] = wav
-                    else:
-                        shindwa.append(f"{x['mzungumzaji']}: {x['maandishi'][:40]}")
+                # Akiba ya OpenAI ina sauti moja tu ('alloy') kwa kila mtu: izimwe wakati wa podcast.
+                # Ni salama kwa sababu ubongo ni wa kikao hiki na mistari inatengenezwa mmoja mmoja.
+                akiba = getattr(ubongo, "openai_client", None)
+                if akiba is not None:
+                    ubongo.openai_client = None
+                try:
+                    for x, wav in zip(kazi, _endesha_sambamba(piga, kazi, wafanyakazi=1) if kazi else []):
+                        if wav:
+                            kashe[x["funguo"]] = wav
+                        else:
+                            shindwa.append(f"{x['mzungumzaji']}: {x['maandishi'][:40]}")
+                finally:
+                    if akiba is not None:
+                        ubongo.openai_client = akiba
             if shindwa:
                 st.session_state.pop(k("matokeo"), None)
                 st.warning(L("imeshindwa", m="; ".join(shindwa[:5])))
@@ -1235,9 +1243,17 @@ def onyesha(ubongo, orodha_ya_lugha, orodha_ya_lahaja, orodha_ya_sauti, orodha_y
                         vipimo.append((v["mzungumzaji"], mz.get("jinsia"), kimo_cha_sauti(kashe[f]), f,
                                        f"{v['mzungumzaji']}: {v['maandishi'][:60]}"))
                 st.session_state[k("matokeo")]["zilizohama"] = mistari_iliyohama(vipimo)
+                # podcast imekamilika: sasa ndipo salio linakatwa
+                zilizolipiwa.append(maneno_yote)
+                if ada:
+                    salio_la_bure.ongeza(ada)
+                    onyesha_salio_upya = True
         except Exception as e:
             if onyesha_hitilafu:
                 onyesha_hitilafu(L("kosa"), e)
+
+    if onyesha_salio_upya:
+        st.rerun()                                    # salio la pembeni lionyeshe idadi mpya
 
     r = st.session_state.get(k("matokeo"))
     if r:
