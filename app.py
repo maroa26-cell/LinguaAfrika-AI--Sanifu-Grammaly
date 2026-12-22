@@ -674,7 +674,7 @@ skin_appearance.render_top_revenue_banner(ni_premium=ni_premium)
 def _salio_la_maneno():
     if ni_premium:
         return PREMIUM_KIKOMO_MANENO
-    return max(0, 600 - str_platform.session_state["freemium_words_used"])
+    return max(0, 700 - str_platform.session_state["freemium_words_used"])
 
 
 maneno_yaliyobaki = _salio_la_maneno()
