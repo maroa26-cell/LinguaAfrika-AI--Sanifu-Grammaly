@@ -1,3 +1,4 @@
+
 """studio_ya_podcast.py - Studio ya podcast: wazungumzaji wa kuchagua + rekodi za mteja, vyote vikiunganishwa kuwa sauti moja.
 
 Mteja:
@@ -201,7 +202,7 @@ def muziki_mororo(rate=KASI_YA_SAMPULI):
 
 def kipande_cha_muziki(muziki, sekunde, rate=KASI_YA_SAMPULI):
     """Hurudia au kukata muziki ufikie urefu unaotakiwa, na kuufifisha mwanzoni na mwishoni."""
-    a = np.resize(muziki, max(1, int(sekunde * rate))).astype(np.float32)
+    a = np.resize(muziki, max(1, round(sekunde * rate))).astype(np.float32)
     ms = int(min(1000, sekunde * 250))
     return _fade(a, rate, ms, ms)
 
