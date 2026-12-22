@@ -55,3 +55,7 @@ pypdf>=4.0.0   # tafsiri_hati.py: kusoma PDF
 
 # Mkalimani wa video — Mkarimani.py (ffmpeg)
 imageio-ffmpeg==0.6.0
+
+# Manukuu ya Kiarabu kwenye video — video.py
+arabic-reshaper>=3.0.0
+python-bidi>=0.4.2
