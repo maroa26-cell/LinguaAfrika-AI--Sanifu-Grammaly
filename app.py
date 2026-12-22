@@ -31,6 +31,7 @@ import kanuni_za_jamii
 import maandishi_kuwa_sauti
 import marekebisho_ya_ukaguzi
 import studio_ya_podcast
+import Mkarimani
 import marekebisho_ya_mtumiaji_ui
 import tafsiri_hati
 import ukaguzi_wa_pili
@@ -1223,9 +1224,12 @@ elif "sauti" in chaguo_menyu:
     str_platform.markdown(
         f"<h3 style='color: #D97706;'>{html.escape(tr('title_sauti'))}</h3>",
         unsafe_allow_html=True)
-    t_imla, t_youtube, t_tts, t_pod, t_jifunze = str_platform.tabs([
+    t_imla, t_youtube, t_tts, t_pod, t_jifunze, t_mkalimani = str_platform.tabs([
         tr("tab_imla"), tr("tab_youtube"), maandishi_kuwa_sauti.jina_la_kichupo(),
-        studio_ya_podcast.jina_la_kichupo(), tr("tab_learn")])
+        studio_ya_podcast.jina_la_kichupo(), tr("tab_learn"), Mkarimani.jina_la_kichupo()])
+
+    with t_mkalimani:
+        Mkarimani.onyesha(ubongo, list(MISIMBO_YA_IMLA.keys()), hesabu_maneno, salio_la_bure, ni_premium)
 
     with t_imla:
         _lugha_imla_tab = str_platform.selectbox(tr("audio_language"),
