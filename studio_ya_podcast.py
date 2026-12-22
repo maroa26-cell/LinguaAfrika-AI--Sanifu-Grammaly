@@ -1,4 +1,3 @@
-
 """studio_ya_podcast.py - Studio ya podcast: wazungumzaji wa kuchagua + rekodi za mteja, vyote vikiunganishwa kuwa sauti moja.
 
 Mteja:
@@ -21,6 +20,8 @@ import io
 import json
 import re
 import wave
+
+import time
 
 import numpy as np
 
@@ -1242,7 +1243,22 @@ def onyesha(ubongo, orodha_ya_lugha, orodha_ya_lahaja, orodha_ya_sauti, orodha_y
             except Exception:
                 _endesha_sambamba = lambda f, v, wafanyakazi=1: [f(x) for x in v]
             with st.spinner(L("inatengeneza", i=len(kazi), j=len(kazi))):
+                imekata = []                              # kusubiri kumeshindikana: usisubiri tena kwa kila mstari
+
                 def piga(x):
+                    for jaribio in range(3):
+                        wav = piga_mara_moja(x)
+                        if wav or imekata:
+                            return wav
+                        subiri = getattr(type(ubongo), "_gemini_tts_pumziko_hadi", 0) - time.time()
+                        if jaribio == 2 or not 0 < subiri <= 90:
+                            break
+                        with st.spinner(f"Huduma ya sauti ina foleni; tunasubiri sekunde {int(subiri) + 1}..."):
+                            time.sleep(subiri + 1)
+                    imekata.append(True)
+                    return None
+
+                def piga_mara_moja(x):
                     mz = x["mz"]
                     try:
                         return ubongo.zindua_jifunze_lugha_audio(marekebisho_matamshi.tamka(x["maandishi"], mz.get("matamshi")), lugha, lahaja=mz["lahaja"], sauti=mz["sauti"],
@@ -1267,6 +1283,9 @@ def onyesha(ubongo, orodha_ya_lugha, orodha_ya_lahaja, orodha_ya_sauti, orodha_y
             if shindwa:
                 st.session_state.pop(k("matokeo"), None)
                 st.warning(L("imeshindwa", m="; ".join(shindwa[:5])))
+                st.button(f"\U0001F501 Try the {len(shindwa)} failed lines again" if _lugha_ya_ui() == "en"
+                          else f"\U0001F501 Jaribu tena mistari {len(shindwa)} iliyoshindwa", key=k("jaribu_tena"),
+                          on_click=st.session_state.__setitem__, args=(k("upya"), True))
             else:
                 st.session_state[k("matokeo")] = jenga_podcast(vitu, wazungumzaji, lugha, kashe, rekodi, pumziko_msingi,
                                                              muziki, aina_muziki in ("mapumziko", "vyote"), nyuma_db)
