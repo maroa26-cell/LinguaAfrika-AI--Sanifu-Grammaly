@@ -1,4 +1,3 @@
-
 """studio_ya_podcast.py - Studio ya podcast: wazungumzaji wa kuchagua + rekodi za mteja, vyote vikiunganishwa kuwa sauti moja.
 
 Mteja:
@@ -23,6 +22,8 @@ import re
 import wave
 
 import numpy as np
+
+import marekebisho_matamshi
 
 KASI_YA_SAMPULI = 24000            # kasi ya sampuli ya sauti zinazotoka kwenye injini (Azure na Gemini)
 UPEO_WA_WAGENI = 5
@@ -611,7 +612,7 @@ def mz_ya_mstari(wazungumzaji, v):
 
 def funguo_la_mstari(lugha, maandishi, mz):
     """Kitambulisho cha mstari + sauti yake: mabadiliko yoyote yakifanyika, mstari hutengenezwa upya; vinginevyo kashe."""
-    kamba = "|".join([str(lugha), maandishi, str(mz["sauti"]), str(mz.get("lahaja") or ""), str(mz["kasi"]), str(mz.get("mtindo") or "")])
+    kamba = "|".join([str(lugha), marekebisho_matamshi.tamka(maandishi, mz.get("matamshi")), str(mz["sauti"]), str(mz.get("lahaja") or ""), str(mz["kasi"]), str(mz.get("mtindo") or "")])
     return hashlib.sha1(kamba.encode("utf-8")).hexdigest()[:16]
 
 
@@ -952,6 +953,8 @@ def onyesha(ubongo, orodha_ya_lugha, orodha_ya_lahaja, orodha_ya_sauti, orodha_y
             if haiba:
                 muhtasari.append(f"- {wadhifa if jina == wadhifa else f'{wadhifa} ({jina})'}: {JINSIA[g][n_ui]}, {UMRI[umri][n_ui]}, "
                                  f"{cheo or NAFASI[nafasi][n_ui]}, {sauti}, {HISIA[hisia][n_ui]}")
+    for mz in wazungumzaji.values():
+        mz["matamshi"] = dict(st.session_state.get(k(f"matamshi_{lugha}"), {}))
     if muhtasari:
         st.markdown(f"**{L('muhtasari')}**\n" + "\n".join(muhtasari))
     for x in {m["sauti"] for m in wazungumzaji.values()}:
@@ -1057,6 +1060,7 @@ def onyesha(ubongo, orodha_ya_lugha, orodha_ya_lahaja, orodha_ya_sauti, orodha_y
 
     bonyeza, kazi, vitu, maneno_mapya = False, [], [], 0
     onyesha_salio_upya = False
+    upya = st.session_state.pop(k("upya"), False)      # mteja amerekebisha matamshi
 
     def waongeze(wapya, waliopo_kwenye_matini):
         # kwanza nafasi zenye majina ya msingi ambayo hayamo kwenye matini, kisha wageni wapya, kisha wenyeji
@@ -1197,7 +1201,7 @@ def onyesha(ubongo, orodha_ya_lugha, orodha_ya_lahaja, orodha_ya_sauti, orodha_y
                     st.success(L("yako_tayari"))
                     st.button(L("kubali"), key=k("kubali"), on_click=kubali)
                 else:
-                    bonyeza = st.button(L("tengeneza"), key=k("btn"), type="primary")
+                    bonyeza = st.button(L("tengeneza"), key=k("btn"), type="primary") or upya
 
     if bonyeza:
         shindwa = []
@@ -1210,7 +1214,7 @@ def onyesha(ubongo, orodha_ya_lugha, orodha_ya_lahaja, orodha_ya_sauti, orodha_y
                 def piga(x):
                     mz = x["mz"]
                     try:
-                        return ubongo.zindua_jifunze_lugha_audio(x["maandishi"], lugha, lahaja=mz["lahaja"], sauti=mz["sauti"],
+                        return ubongo.zindua_jifunze_lugha_audio(marekebisho_matamshi.tamka(x["maandishi"], mz.get("matamshi")), lugha, lahaja=mz["lahaja"], sauti=mz["sauti"],
                                                                   kasi=mz["kasi"], mtindo=mz["mtindo"])
                     except Exception as e:
                         print(f"[studio_ya_podcast] {type(e).__name__}: {str(e)[:100]}")
@@ -1266,6 +1270,8 @@ def onyesha(ubongo, orodha_ya_lugha, orodha_ya_lahaja, orodha_ya_sauti, orodha_y
                 for f, _ in st.session_state.pop(k("matokeo"))["zilizohama"]:
                     st.session_state[k("kashe")].pop(f, None)
             st.button(L("rudia"), key=k("rudia"), on_click=rudia)
+        marekebisho_matamshi.paneli(st, k, lugha, st.session_state.get(k("hati"), ""),
+                                    1 if _lugha_ya_ui() == "en" else 0)
         with st.expander(L("ratiba")):
             st.text(r["maandishi_ya_ratiba"])
         if PAKUA_KWA_WOTE or ni_premium:
