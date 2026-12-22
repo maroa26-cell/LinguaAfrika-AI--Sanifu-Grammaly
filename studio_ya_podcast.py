@@ -41,7 +41,7 @@ PUMZIKO_MSINGI = 0.5
 LENGO_RMS_DB = -20.0
 KILELE_JUU = 0.97
 SAKAFU_YA_KIMYA_DB = -62.0         # chini ya hapa ni kimya halisi; juu yake ni sauti ndogo (inaonywa, haikataliwi)
-SALIO_LA_BURE_JUMLA = 600          # lazima ilingane na salio la bure kwenye app.py
+SALIO_LA_BURE_JUMLA = 700          # lazima ilingane na salio la bure kwenye app.py
 PAKUA_KWA_WOTE = False             # false = wanaolipia pekee wanapakua; wa bure wanasikiliza tu
 
 
