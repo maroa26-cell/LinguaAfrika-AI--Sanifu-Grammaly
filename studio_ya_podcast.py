@@ -1,3 +1,4 @@
+
 """studio_ya_podcast.py - Studio ya podcast: wazungumzaji wa kuchagua + rekodi za mteja, vyote vikiunganishwa kuwa sauti moja.
 
 Mteja:
@@ -27,6 +28,7 @@ import chapa
 import manukuu
 import marekebisho_matamshi
 import muziki_wa_mada
+import video
 
 KASI_YA_SAMPULI = 24000            # kasi ya sampuli ya sauti zinazotoka kwenye injini (Azure na Gemini)
 UPEO_WA_WAGENI = 5
@@ -597,6 +599,10 @@ def maneno_ya_kulipia(maandishi, zilizolipiwa):
                     jumla += len(b)
         ada = min(ada, jumla)
     return ada, mapya
+
+
+KUFULI_LA_SAUTI = ("Stay in this same speaker's natural vocal range, voice, accent and dialect on every line; "
+                   "emotion may raise the energy or volume, but must never change the accent, dialect or identity of the voice")
 
 
 def mz_ya_mstari(wazungumzaji, v):
@@ -1240,7 +1246,7 @@ def onyesha(ubongo, orodha_ya_lugha, orodha_ya_lahaja, orodha_ya_sauti, orodha_y
                     mz = x["mz"]
                     try:
                         return ubongo.zindua_jifunze_lugha_audio(marekebisho_matamshi.tamka(x["maandishi"], mz.get("matamshi")), lugha, lahaja=mz["lahaja"], sauti=mz["sauti"],
-                                                                  kasi=mz["kasi"], mtindo=mz["mtindo"])
+                                                                  kasi=mz["kasi"], mtindo="; ".join(x for x in (mz["mtindo"], KUFULI_LA_SAUTI) if x))
                     except Exception as e:
                         print(f"[studio_ya_podcast] {type(e).__name__}: {str(e)[:100]}")
                         return None
@@ -1323,6 +1329,19 @@ def onyesha(ubongo, orodha_ya_lugha, orodha_ya_lahaja, orodha_ya_sauti, orodha_y
             st.download_button(L("pakua").replace("WAV", "MP3"), sauti_mp3 or r["wav"],
                                file_name=jina + (".mp3" if sauti_mp3 else ".wav"),
                                mime="audio/mpeg" if sauti_mp3 else "audio/wav", key=k("pakua"))
+            en = _lugha_ya_ui() == "en"
+            alama_ya_video = hash(r["wav"])
+            if st.button("Make video with subtitles (MP4)" if en else "Tengeneza video yenye manukuu (MP4)",
+                         key=k("tengeneza_video")):
+                with st.spinner("..."):
+                    st.session_state[k("video")] = (alama_ya_video, video.mp4(r["wav"], r["ratiba"]))
+            v_alama, v_data = st.session_state.get(k("video"), (None, None))
+            if v_alama == alama_ya_video:
+                if v_data:
+                    st.download_button("\u2B07\uFE0F " + ("Download video (MP4)" if en else "Pakua video (MP4)"), v_data,
+                                       file_name=jina + ".mp4", mime="video/mp4", key=k("pakua_video"))
+                else:
+                    st.warning("Video failed; try again." if en else "Video imeshindikana; jaribu tena.")
             st.download_button("Pakua manukuu (SRT)" if _lugha_ya_ui() != "en" else "Download subtitles (SRT)",
                                manukuu.srt(r["ratiba"]), file_name="podcast.srt", mime="text/plain", key=k("pakua_srt"))
             st.download_button(L("pakua_ratiba"), r["maandishi_ya_ratiba"], file_name="podcast_ratiba.txt", mime="text/plain", key=k("pakua_ratiba"))
