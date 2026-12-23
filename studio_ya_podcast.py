@@ -26,6 +26,7 @@ import time
 import numpy as np
 
 import chapa
+import hali_ya_hisia
 import manukuu
 import marekebisho_matamshi
 import muziki_wa_mada
@@ -430,7 +431,9 @@ HISIA = {"auto": ("Kulingana na maneno", "Follow the words", ""), "furaha": ("Fu
          "huzuni": ("Huzuni", "Sad", "sad and soft, with gentle pauses"), "huruma": ("Huruma", "Compassion", "compassionate and comforting"),
          "msisimko": ("Msisimko", "Excited", "excited and enthusiastic"), "wasiwasi": ("Wasiwasi", "Worried", "worried and hesitant"),
          "hasira": ("Hasira", "Angry", "firm and upset, without shouting"), "utulivu": ("Utulivu", "Calm", "calm and reassuring"),
-         "mshangao": ("Mshangao", "Surprised", "genuinely surprised")}
+         "mshangao": ("Mshangao", "Surprised", "genuinely surprised"),
+         "hofu": ("Hofu", "Afraid", "frightened and breathless"), "maumivu": ("Maumivu", "In pain", "strained, in pain"),
+         "uchovu": ("Uchovu", "Tired", "tired and low on energy")}
 _HISIA_KWA_JINA = {x.lower(): f for f, v in HISIA.items() if f != "auto" for x in v[:2]}
 _LEBO_YA_HISIA = re.compile(r"^([^:\uFF1A(\[]{1,30}?)\s*\(([^)]{1,20})\)\s*([:\uFF1A].*)$")
 
@@ -607,6 +610,13 @@ KUFULI_LA_SAUTI = ("Stay in this same speaker's natural vocal range, voice, acce
 
 
 def mz_ya_mstari(wazungumzaji, v):
+    mz = _mz_ya_msingi(wazungumzaji, v)
+    if not v.get("mtindo_hisia"):
+        return mz
+    return {**mz, "mtindo": "; ".join(x for x in (mz.get("mtindo"), v["mtindo_hisia"]) if x)}
+
+
+def _mz_ya_msingi(wazungumzaji, v):
     """Sifa za mzungumzaji kwa mstari mmoja: haiba yake pamoja na hisia ya mstari huo."""
     mz = wazungumzaji[v["mzungumzaji"]]
     if not mz.get("haiba"):
@@ -1057,6 +1067,17 @@ def onyesha(ubongo, orodha_ya_lugha, orodha_ya_lahaja, orodha_ya_sauti, orodha_y
     st.caption(L("m_msaada"))
 
     # ---- Hati: andika -> kagua -> (panga) -> kubali -> tengeneza
+    hali_hisia = st.toggle("\U0001F3AD " + ("Emotion mode" if _lugha_ya_ui() == "en" else "Hali ya hisia"),
+                               key=k("hali_ya_hisia"),
+                               help=("Each line's emotion shapes its voice, the reply that follows and the pause between them."
+                                   if _lugha_ya_ui() == "en" else
+                                   "Hisia ya kila mstari inaamua sauti yake, sauti ya anayejibu na urefu wa pumziko."))
+    nguvu = "wastani"
+    if hali_hisia:
+        en = _lugha_ya_ui() == "en"
+        nguvu = st.select_slider("Emotion strength" if en else "Nguvu ya hisia", list(hali_ya_hisia.NGUVU), value="wastani",
+                                 key=k("nguvu_ya_hisia"),
+                                 format_func=lambda x: hali_ya_hisia.NGUVU[x][1 if en else 0])
     st.markdown(f"**{L('hati')}**")
     st.caption(L("hati_msaada"))
     st.caption(L("hisia_msaada"))
@@ -1215,6 +1236,13 @@ def onyesha(ubongo, orodha_ya_lugha, orodha_ya_lahaja, orodha_ya_sauti, orodha_y
                                L("hisia"): HISIA[uchambuzi[x][0]][n_ui], L("ujumbe"): uchambuzi[x][1]}
                               for v in hotuba for x in sentensi_za(v["maandishi"]) if x in uchambuzi])
                 vitu = gawanya_kwa_hisia(vitu, wazungumzaji, uchambuzi)
+                if hali_hisia:
+                    vitu, ndefu = hali_ya_hisia.tumia(vitu, pumziko_msingi, nguvu)
+                    if ndefu:
+                        st.info(f"Tip: {', '.join(ndefu)} gives a long reply to a distressed line. A short comforting "
+                                "sentence first works better." if _lugha_ya_ui() == "en" else
+                                f"Dokezo: {', '.join(ndefu)} anajibu kwa mstari mrefu mtu mwenye msongo. "
+                                "Ni bora aanze na sentensi fupi ya faraja.")
                 kazi = kazi_zinazohitajika(vitu, wazungumzaji, lugha, kashe)
                 maneno_mapya = sum(hesabu_maneno(x["maandishi"]) for x in kazi)
                 st.caption(L("mkaguzi", m=len(hotuba), r=sum(1 for v in vitu if v["aina"] == "rekodi"),
@@ -1261,7 +1289,7 @@ def onyesha(ubongo, orodha_ya_lugha, orodha_ya_lahaja, orodha_ya_sauti, orodha_y
                 def piga_mara_moja(x):
                     mz = x["mz"]
                     try:
-                        return ubongo.zindua_jifunze_lugha_audio(marekebisho_matamshi.tamka(x["maandishi"], mz.get("matamshi")), lugha, lahaja=mz["lahaja"], sauti=mz["sauti"],
+                        return ubongo.zindua_jifunze_lugha_audio(hali_ya_hisia.sitisha(marekebisho_matamshi.tamka(x["maandishi"], mz.get("matamshi")), mz["mtindo"]), lugha, lahaja=mz["lahaja"], sauti=mz["sauti"],
                                                                   kasi=mz["kasi"], mtindo="; ".join(x for x in (mz["mtindo"], KUFULI_LA_SAUTI) if x))
                     except Exception as e:
                         print(f"[studio_ya_podcast] {type(e).__name__}: {str(e)[:100]}")
