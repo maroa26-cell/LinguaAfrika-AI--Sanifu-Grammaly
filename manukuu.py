@@ -2,9 +2,28 @@
 muda unagawanywa kulingana na urefu wa maneno (makadirio)."""
 import base64
 import json
+import re
 import textwrap
 
 UPANA = 84
+
+
+def gawanya(maandishi, upana=UPANA):
+    """Hugawanya kwenye mwisho wa sentensi; sentensi ndefu kwenye mikato; mwisho kabisa kati ya maneno."""
+    vipande_ = []
+    for sentensi in re.split(r"(?<=[.!?…؟።])\s+", maandishi.strip()):
+        sasa = ""
+        for kishazi in re.split(r"(?<=[,;:،፣])\s+", sentensi):
+            if sasa and len(sasa) + 1 + len(kishazi) > upana:
+                vipande_.append(sasa)
+                sasa = ""
+            sasa = f"{sasa} {kishazi}".strip()
+        if len(sasa) > upana:                       # hakuna mkato: gawanya kwa usawa, neno moja lisibaki peke yake
+            idadi = -(-len(sasa) // upana)
+            vipande_ += textwrap.wrap(sasa, min(upana, len(sasa) // idadi + 8))
+        elif sasa:
+            vipande_.append(sasa)
+    return vipande_ or [maandishi]
 
 
 def vipande(ratiba):
@@ -14,7 +33,7 @@ def vipande(ratiba):
         jina, alama, maneno = x["lebo"].partition(": ")
         if not alama or jina.startswith("["):
             jina, maneno = "", x["lebo"]
-        sehemu = textwrap.wrap(maneno, UPANA) or [maneno]
+        sehemu = gawanya(maneno)
         jumla = sum(len(s) for s in sehemu) or 1
         t = x["mwanzo"]
         for i, s in enumerate(sehemu):
