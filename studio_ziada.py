@@ -6,6 +6,8 @@ _HIFADHIKA = re.compile(r"^(muktadha|muktadha_wangu|lugha$|pumziko$|hati$|idadi|
 
 
 def _barua():
+    if st.session_state.get("premium_user"):
+        return "premium:" + st.session_state["premium_user"]
     try:
         return st.user.email if st.user.is_logged_in else None
     except Exception:
