@@ -15,6 +15,7 @@ Injini ni ile ile ya CerebralCortex.zindua_jifunze_lugha_audio (WAV ya 24 kHz). 
 kiolesura kiko chini kwenye onyesha().
 """
 import difflib
+import html
 import hashlib
 import io
 import json
@@ -26,6 +27,7 @@ import time
 import numpy as np
 
 import chapa
+import studio_ziada
 import hali_ya_hisia
 import manukuu
 import marekebisho_matamshi
@@ -862,6 +864,23 @@ _MANENO = {
 }
 
 
+# Rangi za maelekezo: yanayofanana yana rangi moja
+RANGI_ZA_MAELEKEZO = {
+    "matumizi": ("#2563eb", "\U0001F4D8"),  # bluu: jinsi ya kutumia
+    "hati": ("#16a34a", "\u270D\uFE0F"),     # kijani: kuandika na kukagua hati
+    "sauti": ("#9333ea", "\U0001F399\uFE0F"),  # zambarau: rekodi
+    "muziki": ("#ea580c", "\U0001F3B5"),     # machungwa: muziki
+    "malipo": ("#dc2626", "\U0001F4B3"),     # nyekundu: malipo
+}
+
+
+def elekezo(aina, maandishi):
+    rangi, alama = RANGI_ZA_MAELEKEZO[aina]
+    t = re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", html.escape(maandishi, quote=False)).replace("\n", "<br>")
+    st.markdown(f'<div style="border-left:5px solid {rangi};background:{rangi}1f;border-radius:6px;'
+                f'padding:8px 12px;margin:4px 0 10px">{alama} {t}</div>', unsafe_allow_html=True)
+
+
 def _lugha_ya_ui():
     try:
         import i18n
@@ -903,7 +922,8 @@ def onyesha(ubongo, orodha_ya_lugha, orodha_ya_lahaja, orodha_ya_sauti, orodha_y
     import streamlit as st
 
     k = lambda x: f"{ufunguo}_{x}"
-    st.caption(L("maelezo"))
+    studio_ziada.rasimu(ufunguo)
+    elekezo("matumizi", L("maelezo"))
     c1, c2 = st.columns([3, 2])
     lugha = c1.selectbox(L("lugha"), orodha_ya_lugha, key=k("lugha"))
     pumziko_msingi = c2.slider(L("pumziko"), 0.2, 1.5, PUMZIKO_MSINGI, 0.1, key=k("pumziko"))
@@ -967,6 +987,7 @@ def onyesha(ubongo, orodha_ya_lugha, orodha_ya_lahaja, orodha_ya_sauti, orodha_y
             lahaja = st.selectbox(L("lahaja"), lahaja_orodha, key=f"{k(f'lahaja_{i}')}_{lugha}") if len(lahaja_orodha) > 1 else None
 
             lahaja = lahaja or (lahaja_orodha[0] if lahaja_orodha else None)
+            studio_ziada.sampuli(ubongo, ufunguo, i, lugha, lahaja, sauti, kasi, staili.get(staili_jina))
             lafudhi = (f"keep exactly the same voice and the same {lahaja or lugha} accent of {lugha} from the first word "
                        "to the last; only the emotion changes, never the accent")
             if g:
@@ -1003,7 +1024,7 @@ def onyesha(ubongo, orodha_ya_lugha, orodha_ya_lahaja, orodha_ya_sauti, orodha_y
     # ---- Rekodi za mteja
     rekodi = st.session_state.setdefault(k("rekodi"), {})
     st.markdown(f"**{L('rekodi_kichwa')}**")
-    st.caption(L("rekodi_maelezo"))
+    elekezo("sauti", L("rekodi_maelezo"))
     n_rekodi = st.session_state.setdefault(k("rekodi_n"), 0)
     sauti_ya_kurekodi = None
     if hasattr(st, "audio_input"):
@@ -1043,7 +1064,7 @@ def onyesha(ubongo, orodha_ya_lugha, orodha_ya_lahaja, orodha_ya_sauti, orodha_y
     muziki, nyuma_db, faili_m = None, None, None
     if aina_muziki != "hakuna":
         faili_m = st.file_uploader(L("m_chanzo"), type=["wav"], key=k("muziki_faili"))
-        st.caption(L("m_haki"))
+        elekezo("muziki", L("m_haki"))
         en = _lugha_ya_ui() == "en"
         mahadhi = st.selectbox("Music mood" if en else "Mahadhi ya muziki", ["auto", *muziki_wa_mada.MAHADHI],
                                key=k("mahadhi"),
@@ -1064,7 +1085,7 @@ def onyesha(ubongo, orodha_ya_lugha, orodha_ya_lahaja, orodha_ya_sauti, orodha_y
         st.audio(andika_wav(muziki[: 8 * KASI_YA_SAMPULI]), format="audio/wav")
         if aina_muziki in ("nyuma", "vyote"):
             nyuma_db = st.slider(L("m_nguvu") + " (dB)", -30, -10, -20, key=k("nguvu"))
-    st.caption(L("m_msaada"))
+    elekezo("muziki", L("m_msaada"))
 
     # ---- Hati: andika -> kagua -> (panga) -> kubali -> tengeneza
     hali_hisia = st.toggle("\U0001F3AD " + ("Emotion mode" if _lugha_ya_ui() == "en" else "Hali ya hisia"),
@@ -1078,9 +1099,10 @@ def onyesha(ubongo, orodha_ya_lugha, orodha_ya_lahaja, orodha_ya_sauti, orodha_y
         nguvu = st.select_slider("Emotion strength" if en else "Nguvu ya hisia", list(hali_ya_hisia.NGUVU), value="wastani",
                                  key=k("nguvu_ya_hisia"),
                                  format_func=lambda x: hali_ya_hisia.NGUVU[x][1 if en else 0])
+    studio_ziada.kabla_ya_hati(ubongo, ufunguo, lugha, list(wazungumzaji))
     st.markdown(f"**{L('hati')}**")
-    st.caption(L("hati_msaada"))
-    st.caption(L("hisia_msaada"))
+    elekezo("hati", L("hati_msaada"))
+    elekezo("hati", L("hisia_msaada"))
     if hazijajazwa:
         st.warning(L("jaza", w=", ".join(hazijajazwa)))
     for jina_x in hazipatani:
@@ -1194,9 +1216,9 @@ def onyesha(ubongo, orodha_ya_lugha, orodha_ya_lahaja, orodha_ya_sauti, orodha_y
     if imezuiwa or wasubiri:
         pass
     elif not hati.strip():
-        st.caption(L("andika_kwanza"))
+        elekezo("hati", L("andika_kwanza"))
     elif st.session_state.get(k("imekaguliwa")) != sasa:
-        st.caption(L("kagua_tena"))
+        elekezo("hati", L("kagua_tena"))
     else:
         vitu, makosa = changanua_hati(hati, list(wazungumzaji), list(rekodi))
         hotuba = [v for v in vitu if v["aina"] == "hotuba"]
@@ -1393,7 +1415,8 @@ def onyesha(ubongo, orodha_ya_lugha, orodha_ya_lahaja, orodha_ya_sauti, orodha_y
                                manukuu.srt(r["ratiba"]), file_name="podcast.srt", mime="text/plain", key=k("pakua_srt"))
             st.download_button(L("pakua_ratiba"), r["maandishi_ya_ratiba"], file_name="podcast_ratiba.txt", mime="text/plain", key=k("pakua_ratiba"))
         else:
-            st.caption(L("pakua_malipo"))
+            elekezo("malipo", L("pakua_malipo"))
+    studio_ziada.kuchapisha(ubongo, ufunguo, lugha, list(wazungumzaji))
     if kashe and st.button(L("futa_kashe"), key=k("futa_kashe")):
         kashe.clear()
         st.session_state.pop(k("matokeo"), None)
