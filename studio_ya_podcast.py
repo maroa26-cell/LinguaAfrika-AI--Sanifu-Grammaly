@@ -875,6 +875,8 @@ RANGI_ZA_MAELEKEZO = {
 
 
 def elekezo(aina, maandishi):
+    import streamlit as st
+
     rangi, alama = RANGI_ZA_MAELEKEZO[aina]
     t = re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", html.escape(maandishi, quote=False)).replace("\n", "<br>")
     st.markdown(f'<div style="border-left:5px solid {rangi};background:{rangi}1f;border-radius:6px;'
