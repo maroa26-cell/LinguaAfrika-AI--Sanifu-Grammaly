@@ -546,6 +546,22 @@ MUKTADHA = {"kawaida": ("Mazungumzo ya kawaida", "Casual conversation", "a relax
             "nyingine": ("Nyingine (andika)", "Other (type it)", "")}
 
 
+# Aina za simulizi: (Kiswahili, English, maelekezo ya usomaji kwa injini ya sauti)
+SIMULIZI = {
+    "kawaida": ("Hadithi ya kawaida", "General story", "storytelling, vivid and engaging"),
+    "ngano": ("Ngano na hadithi za jadi", "Folktale", "a traditional folktale told by the fireside, rhythmic and playful, with suspenseful pauses"),
+    "watoto": ("Hadithi za watoto", "Children's story", "a children's story, warm, slow and playful, very clear words"),
+    "kweli": ("Tukio la kweli", "True event", "a true account told plainly and sincerely, natural pauses, no exaggeration"),
+    "afya": ("Simulizi ya afya", "Health story", "a patient's health journey, empathetic, calm and hopeful, key advice spoken slowly and clearly"),
+    "kusisimua": ("Ya kusisimua / fumbo", "Suspense / mystery", "a suspense story, measured and intriguing, tension building, pauses before reveals"),
+    "vichekesho": ("Vichekesho", "Comedy", "a humorous story, light and lively, good comic timing"),
+    "mapenzi": ("Mapenzi na familia", "Love and family", "a tender story about love and family, soft, warm and reflective"),
+    "wasifu": ("Wasifu wa mtu", "Biography", "a biography, respectful and inspiring, steady documentary pace"),
+    "historia": ("Historia", "History", "a history narration, dignified and unhurried, names and dates very clear"),
+    "ushuhuda": ("Ushuhuda", "Testimony", "a personal testimony, heartfelt and honest, gradually more hopeful"),
+}
+
+
 def kimo_cha_sauti(wav_bytes):
     """Kimo cha kawaida (Hz) cha sauti kwenye kipande, au None kama hakipimiki."""
     a, rate = soma_wav(wav_bytes)
@@ -778,7 +794,7 @@ _MANENO = {
         "m_msaada": "Kuweka pumziko la muziki katikati, andika kwenye mstari wake: [muziki] au [muziki: 8].",
         "m_kosa": "Faili la muziki halikusomeka. Tumia WAV ya angalau sekunde 1.",
         "kutoka_jina": "Imetambuliwa kwa jina",
-        "muktadha": "Muktadha wa mazungumzo", "muktadha_andika": "Eleza muktadha kwa ufupi",
+        "muktadha": "Muktadha wa mazungumzo", "aina_simulizi": "Aina ya simulizi", "muktadha_andika": "Eleza muktadha kwa ufupi",
         "hama": "Sauti ya mistari hii inaonekana kuhama kutoka sauti ya mhusika. Sikiliza, kisha amua:",
         "rudia": "Tengeneza upya mistari hiyo (bila kukatwa salio)",
         "ada": "Matini yako ina maneno {w}. Utakatwa maneno {n} podcast ikikamilika tu. Marekebisho ya makosa hayakatwi.",
@@ -838,7 +854,7 @@ _MANENO = {
         "m_msaada": "For a music break inside the script, write on its own line: [muziki] or [muziki: 8].",
         "m_kosa": "The music file could not be read. Use a WAV of at least 1 second.",
         "kutoka_jina": "Detected from the name",
-        "muktadha": "Conversation context", "muktadha_andika": "Briefly describe the context",
+        "muktadha": "Conversation context", "aina_simulizi": "Type of story", "muktadha_andika": "Briefly describe the context",
         "hama": "The voice on these lines seems to have drifted from the speaker's voice. Listen, then decide:",
         "rudia": "Regenerate those lines (no extra charge)",
         "ada": "Your text has {w} words. {n} words are deducted only when the podcast is completed. Fixing mistakes is free.",
@@ -906,17 +922,15 @@ NAFASI_ZA_WAGENI = [1, 2, 3, 4, 5]
 
 
 def weka_chapa(r, sauti_ya_chapa, maneno):
-    """Nakala ya matokeo yenye tangazo mwanzoni na mwishoni; ratiba ya manukuu inasogezwa. r haibadiliki."""
+    """Nakala ya matokeo yenye tangazo MWISHONI tu; ratiba ya mwanzo haisogezwi. r haibadiliki."""
     a, rate = soma_wav(r["wav"])
     b, rate_b = soma_wav(sauti_ya_chapa)
     b = linganisha_kiwango(badilisha_kasi(b, rate_b, rate), rate)
     kimya = np.zeros(int(0.5 * rate), dtype=np.float32)
-    urefu, sogeza = b.size / rate, (b.size + kimya.size) / rate
-    ratiba = [{"mwanzo": 0.0, "mwisho": urefu, "lebo": maneno}]
-    ratiba += [{**x, "mwanzo": x["mwanzo"] + sogeza, "mwisho": x["mwisho"] + sogeza} for x in r["ratiba"]]
-    mwisho = sogeza + a.size / rate + kimya.size / rate
-    ratiba.append({"mwanzo": mwisho, "mwisho": mwisho + urefu, "lebo": maneno})
-    return {**r, "wav": andika_wav(np.concatenate([b, kimya, a, kimya, b]).astype(np.float32), rate), "ratiba": ratiba}
+    mwanzo = (a.size + kimya.size) / rate
+    ratiba = list(r["ratiba"]) + [{"mwanzo": mwanzo, "mwisho": mwanzo + b.size / rate, "lebo": maneno}]
+    wav = np.concatenate([a, kimya, b]).astype(np.float32)
+    return {**r, "wav": andika_wav(wav, rate), "muda": round(wav.size / rate, 1), "ratiba": ratiba}
 
 
 def onyesha(ubongo, orodha_ya_lugha, orodha_ya_lahaja, orodha_ya_sauti, orodha_ya_kasi, staili, jinsia,
@@ -935,7 +949,11 @@ def onyesha(ubongo, orodha_ya_lugha, orodha_ya_lahaja, orodha_ya_sauti, orodha_y
     lugha_i = 1 if _lugha_ya_ui() == "en" else 0
     muktadha = st.selectbox(L("muktadha"), list(MUKTADHA), key=k("muktadha"), format_func=lambda f: MUKTADHA[f][lugha_i])
     maelezo_ya_muktadha = MUKTADHA[muktadha][2]
-    if muktadha == "nyingine":
+    if muktadha == "hadithi":
+        aina = st.selectbox(L("aina_simulizi"), list(SIMULIZI), key=k("aina_simulizi"),
+                            format_func=lambda f: SIMULIZI[f][lugha_i])
+        maelezo_ya_muktadha = SIMULIZI[aina][2]
+    elif muktadha == "nyingine":
         maelezo_ya_muktadha = st.text_input(L("muktadha_andika"), max_chars=80, key=k("muktadha_wangu")).strip()
     st.session_state.setdefault(k("wenyeji"), 1)
     c3, c4 = st.columns(2)
