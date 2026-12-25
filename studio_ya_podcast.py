@@ -1413,12 +1413,32 @@ def onyesha(ubongo, orodha_ya_lugha, orodha_ya_lahaja, orodha_ya_sauti, orodha_y
             st.warning("Could not add the label; try again shortly." if _lugha_ya_ui() == "en"
                        else "Chapa haikuweza kuwekwa; jaribu tena baada ya muda mfupi ili upakue.")
         elif PAKUA_KWA_WOTE or ni_premium:
-            sauti_mp3 = chapa.mp3(r["wav"])
-            jina = "podcast" if ni_premium else "LingualAfricaSanifu_podcast"
+            kichwa = st.text_input("Podcast title" if _lugha_ya_ui() == "en" else "Kichwa cha podcast",
+                                   value="Podcast", max_chars=60, key=k("kichwa")).strip() or "Podcast"
+            picha = chapa.jalada(kichwa, chapisha_jina=not ni_premium)
+            if picha:
+                st.image(picha, width=260)
+            sauti_mp3 = chapa.mp3(r["wav"], kichwa, picha, chapisha_jina=not ni_premium)
+            jina = re.sub(r"[^\w\-]+", "_", kichwa).strip("_") or "podcast"
+            if not ni_premium:
+                jina = "LingualAfricaSanifu_" + jina
             st.download_button(L("pakua").replace("WAV", "MP3"), sauti_mp3 or r["wav"],
                                file_name=jina + (".mp3" if sauti_mp3 else ".wav"),
                                mime="audio/mpeg" if sauti_mp3 else "audio/wav", key=k("pakua"))
             en = _lugha_ya_ui() == "en"
+            if picha:
+                alama_wa = hash((r["wav"], picha))
+                if st.button("Prepare for WhatsApp (with cover)" if en else "Andaa kwa WhatsApp (yenye jalada)",
+                             key=k("tengeneza_wa")):
+                    with st.spinner("..."):
+                        st.session_state[k("wa")] = (alama_wa, chapa.video_jalada(r["wav"], picha))
+                wa_alama, wa_data = st.session_state.get(k("wa"), (None, None))
+                if wa_alama == alama_wa:
+                    if wa_data:
+                        st.download_button("\u2B07\uFE0F " + ("Download for WhatsApp" if en else "Pakua ya WhatsApp"),
+                                           wa_data, file_name=jina + "_whatsapp.mp4", mime="video/mp4", key=k("pakua_wa"))
+                    else:
+                        st.warning("Failed; try again." if en else "Imeshindikana; jaribu tena.")
             alama_ya_video = hash(r["wav"])
             if st.button("Make video with subtitles (MP4)" if en else "Tengeneza video yenye manukuu (MP4)",
                          key=k("tengeneza_video")):
